@@ -1,0 +1,19 @@
+{
+  "name": "dsh-itdesigner-preset",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent preset itdesigner: IT solution designer for legacy Spring Boot SaaS, following Agent技术方案设计-GPT-V3.md; mounts the dsh-awf workflow plugin.",
+  "exports": {
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "cordis.patch.yml"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

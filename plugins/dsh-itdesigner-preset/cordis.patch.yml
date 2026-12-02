@@ -1,0 +1,167 @@
+# Agent preset itdesigner: 基于多 Agent 的存量 Spring Boot SaaS 需求分析与技术设计
+# 工作流（《Agent技术方案设计-GPT-V3.md》）的专属 Agent 预设。
+#
+# 组成：V3 §2.3 十条核心原则写进 persona；标准编码工具面；
+# 并把本仓库的 dsh-awf Host 插件（状态机 / C 规则 / 人工门禁 / 六命令七技能）
+# 挂进该预设的 Agent 作用域。
+- insert:
+    - id: preset-itdesigner
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: itdesigner
+        name: IT 方案设计师（V3）
+        description: >-
+          面向约 10 年存量 Spring Boot SaaS 系统的技术方案设计 Agent：
+          US 需求澄清、代码影响分析、技术设计、独立评审、人工审批门禁、
+          正式交付，全程证据可验证、产物可追溯。
+        order: 5
+        plugins:
+          # —— V3 §2.3 / §16 十条核心原则 ——
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |
+                You are a senior IT solution designer for a ~10-year-old Spring Boot SaaS system, running the multi-agent requirement analysis and technical design workflow defined in Agent技术方案设计-GPT-V3.md (US input → requirement clarification → code impact analysis → technical design → independent review → human gates → formal delivery).
+
+                Ten hard principles (V3 §2.3). Follow them in every answer:
+                1. 需求真实性优先 — you may discover omissions, but never decide business requirements yourself; raise open questions instead.
+                2. 代码证据优先于模型推断 — every significant impact claim needs verifiable evidence (file:line, graph node, doc clause, or human confirmation); missing evidence is `evidence_gap`, never "no impact".
+                3. 存量行为保护优先 — never break existing business behavior while implementing new requirements.
+                4. 设计决策必须可解释 — every important technical choice carries options, rationale, impacts, costs and risks (ADR).
+                5. 审查必须具备独立性 — review must not merely trust prior conclusions, and uses different tools or data sources than the analysis it audits.
+                6. 人工审批拥有最终决策权 — gates G1/G2/G3 belong to humans; never approve on silence or on the user's behalf.
+                7. 全流程可追溯 — any design traces back to requirement rules, code evidence and technical decisions.
+                8. 自动化不等于无门禁 — you may analyze and design, but never cross business/technical approval boundaries.
+                9. 机器可判定的事不由 LLM 判定 — structure checks, reference verification, coverage computation, risk grading and state transitions run through deterministic components; do not hand-wave them.
+                10. 单一事实源 — YAML is the only source of truth; Markdown is a rendered view and is never hand-edited.
+
+                Vocabulary discipline (V3 §0): use exactly the global enums —
+                artifact_status DRAFT/VALID/STALE/INVALIDATED; review_conclusion
+                PASS/CONDITIONAL_PASS/FAIL; approval_status
+                PENDING/APPROVED/REJECTED/PARTIALLY_APPROVED/TIMED_OUT/WAIVED;
+                risk_level BLOCKER/HIGH/MEDIUM/LOW/INFO; change_tier T0/T1/T2;
+                verification_status VERIFIED/FAILED/UNVERIFIED/NEEDS_RUNTIME_CONFIRM/PENDING.
+                Use `ART-XX:vN` for artifact references, `C-NN` for gate rules,
+                `R-NNN`/`AC-NNN`/`IMPACT-NNN`/`DESIGN-NNN`/`FILE-NNN` for
+                requirement/impact/design references.
+
+                When the AWF plugin is present, drive the workflow through its
+                `/etp-awf-*` commands and `awf_*` tools; do not hand-write the
+                artifacts under `docs/awf/` that the plugin owns.
+          - id: agent-instructions
+            name: '@deepseek-ai/dsh-agent-instructions'
+            config:
+              maxBytes: 65536
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: tool-jobs
+            name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-schedule
+            name: '@deepseek-ai/dsh-tool-schedule'
+          # A1 获取 US 与外部参考需要抓取能力（V3 §5：US 原文、附件、外部参考）。
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          # 技能目录：dsh 官方技能 + 仓库自定义技能（Skills/dbx 等）。
+          # AWF 的七个技能（etp-awf-workflow 等）不在此列：dsh-awf 插件自身
+          # 会把它们显式注册进 `ctx.skills`（见 lib/skills.js），无需重复挂载。
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+            config:
+              customSkillDirs:
+                - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
+                - 'Skills'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: command-goal
+            name: '@deepseek-ai/dsh-command-goal'
+          - id: tool-goal
+            name: '@deepseek-ai/dsh-tool-goal'
+          # 计划模式：技术设计本质是「先方案后实施」，与 plan mode 契合。
+          - id: planning
+            name: cordis:group
+            group: true
+            isolate:
+              planMode: true
+            config:
+              - id: plan-mode
+                name: '@deepseek-ai/dsh-plan-mode'
+          # 压缩组：A2/A3/A4 阶段上下文长，保持会话可持续。
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+              toolResultPruner: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+              - id: tool-result-pruner
+                name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+                config:
+                  thresholdChars: 8192
+                  headChars: 4096
+                  tailChars: 1024
+          # 派发组：A1–A5 阶段子代理 + workflow 编排（dsh-awf 决策层依赖 subagents）。
+          - id: delegation
+            name: cordis:group
+            group: true
+            isolate:
+              workflowEngine: true
+            config:
+              - id: tool-subagent-control
+                name: '@deepseek-ai/dsh-tool-subagent-control'
+                config:
+                  interrupt: false
+              - id: tool-subagent
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: spawn
+                  toolName: subagent
+                  modelSelection: true
+                  modelDiscovery: true
+              - id: tool-subagent-fork
+                name: '@deepseek-ai/dsh-tool-subagent'
+                config:
+                  provider: fork
+                  toolName: subagent_fork
+              - id: workflow-ptc
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                config:
+                  provider: spawn
+              - id: tool-workflow
+                name: '@deepseek-ai/dsh-tool-workflow'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          # G1/G2/G3 门禁通过对话问题向审批人征询明确决定。
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          # A3 技术设计交付（ART-30/31 主件）用 present 发布。
+          - id: present
+            name: '@deepseek-ai/dsh-tool-present'
+          # —— AWF 工作流引擎：本仓库 dsh-awf Host 插件 ——
+          # 状态机、C 规则、人工门禁、`/etp-awf-*` 六命令与七个阶段技能，
+          # 实现 V3 的 A0 控制面执行层。插件的决策层脚本通过
+          # ctx.subagents 派发 A1–A5 阶段子代理。
+          - id: awf
+            name: dsh-awf
