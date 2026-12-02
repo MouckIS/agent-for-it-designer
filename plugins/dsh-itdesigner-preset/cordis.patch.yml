@@ -78,15 +78,13 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
-          # 技能目录：dsh 官方技能 + 仓库自定义技能（Skills/dbx 等）。
-          # AWF 的七个技能（etp-awf-workflow 等）不在此列：dsh-awf 插件自身
-          # 会把它们显式注册进 `ctx.skills`（见 lib/skills.js），无需重复挂载。
+          # 技能目录：仅 dsh 官方技能。AWF 的七个技能（etp-awf-workflow 等）
+          # 由 dsh-awf 插件自身注册进 `ctx.skills`（lib/skills.js），无需在此挂载。
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
               customSkillDirs:
                 - !!js process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:path').dirname(process.getBuiltinModule('node:module').createRequire(baseUrl).resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')
-                - 'Skills'
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
           - id: command-goal
