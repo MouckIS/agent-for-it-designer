@@ -61,16 +61,17 @@ assert.ok(agentTypes.size >= 6, `至少应派发 6 类代理（A0 控制器 + A1
 for (const t of agentTypes) {
   const f = path.join(repoRoot, '.claude/agents', `${t}.md`)
   assert.ok(fs.existsSync(f), `agentType「${t}」没有对应的 .claude/agents/${t}.md`)
-  const fm = fs.readFileSync(f, 'utf8').match(/^---\n([\s\S]*?)\n---/)
+  const fm = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---/)
   assert.ok(fm, `${t}.md 缺少 frontmatter`)
   assert.ok(new RegExp(`^name:\\s*${t}$`, 'm').test(fm[1]), `${t}.md 的 frontmatter name 必须等于文件名`)
 }
 
-// 14 个状态必须全部出现在 ROUTE 表里
+// 17 个状态必须全部出现在 ROUTE 表里
 const STATES = [
   'CREATED', 'BASELINE_CONFIRMED', 'A1_RUNNING', 'A2_RUNNING', 'WAITING_G1',
-  'A3_RUNNING', 'WAITING_G2', 'A4_RUNNING', 'A5_RUNNING', 'DESIGN_REVISION',
-  'WAITING_DEPENDENCY', 'WAITING_G3', 'COMPLETED', 'BLOCKED',
+  'A3_RUNNING', 'WAITING_RUNTIME_EVIDENCE', 'WAITING_G2', 'A4_RUNNING', 'A5_RUNNING',
+  'CONDITIONAL_RESOLUTION', 'DESIGN_REVISION', 'WAITING_DEPENDENCY', 'WAITING_G3',
+  'COMPLETED_AUTO', 'COMPLETED', 'BLOCKED',
 ]
 for (const s of STATES) {
   assert.ok(new RegExp(`^\\s{2}${s}:`, 'm').test(body), `ROUTE 表缺少状态 ${s}`)
@@ -87,9 +88,9 @@ const rules = fs.readFileSync(rulesPath, 'utf8')
 const EXPECT_CHECKS = {
   A1: ['C13', 'C14'],
   A2: ['C01', 'C02'],
-  A3: ['C03', 'C04'],
-  A4: ['C05', 'C06', 'C07', 'C11', 'C15'],
-  A5: ['C08', 'C09', 'C12', 'C15'],
+  A3: ['C03', 'C04', 'C19'],
+  A4: ['C05', 'C06', 'C07', 'C11', 'C15', 'C20'],
+  A5: ['C08', 'C09', 'C12', 'C15', 'C16', 'C17', 'C18'],
 }
 for (const [stage, checks] of Object.entries(EXPECT_CHECKS)) {
   const m = body.match(new RegExp(`\\n  ${stage}: \\{[\\s\\S]*?checks: \\[([^\\]]+)\\]`))
@@ -125,12 +126,16 @@ async function run(args, script, opts = {}) {
 const PREFLIGHT = (state, extra = {}) => ({
   repoRoot: '/repo',
   usId: 'US-2026-001',
-  mode: 'final',
+  verifyMode: 'iterative',
   state,
   nextStage: 'A1',
   artifacts: [],
+  worktree: {
+    path: '/repo-wt', branch: 'awf/US-2026-001',
+    baseCommit: 'abc123', headCommit: 'abc123', headMatches: true, ideOpened: true,
+  },
   baseline: { repository: 'etp@abc123', knowledgeGraph: 'none', documentation: 'v1', skills: 'v1' },
-  stop: { stop: false, reason: '' },
+  stop: { stop: false, reason: '', baselineValid: true },
   ...extra,
 })
 
@@ -235,19 +240,20 @@ test('final 模式：A1 → A2 → 停在 G1', async () => {
   assert.equal(result.actions, 2)
 })
 
-test('draft 模式：A2/A3 通过后不经过 G1/G2，直到 G3 才停', async () => {
+test('quick 模式：A2/A3 不进 G1/G2，A5 PASS 后落 COMPLETED_AUTO 而不是 G3', async () => {
   const script = [
-    PREFLIGHT('A2_RUNNING'),
+    PREFLIGHT('A2_RUNNING', { verifyMode: 'quick' }),
     STAGE_OK('A2'), VERIFY_OK('A3_RUNNING'),
     STAGE_OK('A3'), VERIFY_OK('A4_RUNNING'),
     STAGE_OK('A4'), VERIFY_OK('A5_RUNNING'),
     STAGE_OK('A5', { conclusion: 'PASS' }), VERIFY_OK('WAITING_G3'),
   ]
-  const { result, calls, leftover } = await run({ usId: 'US-2026-001', mode: 'draft' }, script)
+  const { result, calls, leftover } = await run({ usId: 'US-2026-001', verifyMode: 'quick' }, script)
   assert.equal(leftover.length, 0)
   assert.equal(result.status, 'stopped')
-  assert.equal(result.gate, 'G3', 'draft 模式应跳过 G1/G2，只停在 G3')
-  assert.equal(result.mode, 'draft')
+  assert.equal(result.state, 'COMPLETED_AUTO', 'quick 模式不得停在人工门禁，A5 通过后落 COMPLETED_AUTO')
+  assert.equal(result.gate, undefined, 'quick 模式不应返回 gate')
+  assert.equal(result.verifyMode, 'quick')
   const stages = calls.map((c) => c.label)
   assert.deepEqual(stages, [
     'preflight',
@@ -256,6 +262,77 @@ test('draft 模式：A2/A3 通过后不经过 G1/G2，直到 G3 才停', async (
     'a4 etp-technical-designer', 'verify A4',
     'a5 etp-design-reviewer', 'verify A5',
   ])
+})
+
+test('旧 draft 参数按 quick 语义处理，产物不可交付', async () => {
+  // A0 就算返回 WAITING_G2，quick 模式下也会被纠正为 A4_RUNNING
+  const script = [
+    PREFLIGHT('A3_RUNNING', { verifyMode: 'quick' }),
+    STAGE_OK('A3'), VERIFY_OK('WAITING_G2'),
+    STAGE_OK('A4'), VERIFY_OK('A5_RUNNING'),
+    STAGE_OK('A5', { conclusion: 'PASS' }), VERIFY_OK('WAITING_G3'),
+  ]
+  const { result } = await run({ usId: 'US-2026-001', mode: 'draft', maxActions: 1 }, script)
+  assert.equal(result.verifyMode, 'quick')
+  assert.equal(result.status, 'max_actions')
+  assert.equal(result.state, 'A4_RUNNING', 'draft 等价 quick：WAITING_G2 被纠正为下一阶段 A4_RUNNING')
+})
+
+test('子代理上报的 omissions 会被累积进返回值（供 ART-49）', async () => {
+  const script = [
+    PREFLIGHT('A1_RUNNING', { verifyMode: 'quick' }),
+    STAGE_OK('A1', {
+      omissions: [{ elementId: 'CE-03', reason: '未确认租户隔离方式', impactIfWrong: '串租户', suggestedOwner: '研发负责人' }],
+    }),
+    VERIFY_OK('A2_RUNNING'),
+  ]
+  const { result } = await run({ usId: 'US-2026-001', verifyMode: 'quick', maxActions: 1 }, script)
+  assert.equal(result.omissions.length, 1)
+  assert.equal(result.omissions[0].elementId, 'CE-03')
+  assert.equal(result.omissions[0].stage, 'A1')
+})
+
+test('工作树 HEAD 与 base_commit 不一致时直接报错，不派发阶段', async () => {
+  const pre = PREFLIGHT('A1_RUNNING', {
+    worktree: { path: '/repo-wt', branch: 'awf/US-2026-001', baseCommit: 'abc123', headCommit: 'def456', headMatches: false },
+  })
+  const { result, calls } = await run({ usId: 'US-2026-001' }, [pre])
+  assert.equal(result.status, 'error')
+  assert.match(result.error, /工作树 HEAD/)
+  assert.equal(calls.length, 1, '只允许 Preflight 这一次调用')
+})
+
+test('缺少工作树时拒绝推进', async () => {
+  const pre = PREFLIGHT('A1_RUNNING', { worktree: undefined })
+  const { result } = await run({ usId: 'US-2026-001' }, [pre])
+  assert.equal(result.status, 'error')
+  assert.match(result.error, /工作树/)
+})
+
+test('基线无效（缺 L0/L1）时拒绝推进', async () => {
+  const pre = PREFLIGHT('A1_RUNNING', { stop: { stop: true, reason: 'AGENTS.md 缺少 L1 ETP 章节', baselineValid: false } })
+  const { result } = await run({ usId: 'US-2026-001' }, [pre])
+  assert.equal(result.status, 'error')
+  assert.match(result.error, /基线无效/)
+})
+
+test('CONDITIONAL_RESOLUTION 是停点，脚本不自行关闭条件', async () => {
+  const { result } = await run({ usId: 'US-2026-001' }, [PREFLIGHT('CONDITIONAL_RESOLUTION')])
+  assert.equal(result.status, 'stopped')
+  assert.equal(result.state, 'CONDITIONAL_RESOLUTION')
+  assert.match(result.next, /\/etp-awf-review/)
+})
+
+test('WAITING_RUNTIME_EVIDENCE 是停点', async () => {
+  const { result } = await run({ usId: 'US-2026-001' }, [PREFLIGHT('WAITING_RUNTIME_EVIDENCE')])
+  assert.equal(result.status, 'stopped')
+  assert.equal(result.state, 'WAITING_RUNTIME_EVIDENCE')
+})
+
+test('COMPLETED_AUTO 是停点并提示不可交付', async () => {
+  const { result } = await run({ usId: 'US-2026-001' }, [PREFLIGHT('COMPLETED_AUTO')])
+  assert.equal(result.status, 'stopped')
+  assert.match(result.reason, /不得作为开发交接依据/)
 })
 
 test('maxActions 达到上限时返回 max_actions 停点', async () => {
@@ -376,13 +453,112 @@ test('阶段 prompt 含必读、基线、约束与输出目录', async () => {
   ]) {
     assert.ok(a1.includes(must), `A1 prompt 缺少「${must}」`)
   }
+  for (const must of ['AGENTS.md', '财经云', '检索纪律', '验证模式：iterative', 'retrieval_mode']) {
+    assert.ok(a1.includes(must), `A1 prompt 缺少「${must}」`)
+  }
   const a2 = calls.find((c) => c.label === 'a2 etp-requirement-analyst').prompt
   assert.ok(a2.includes('docs/awf/US-2026-001/02-requirement/'))
   assert.ok(a2.includes('C01'), 'A2 prompt 应提示适用检查项所在文件')
   const ctrl = calls.find((c) => c.label === 'verify A1').prompt
-  for (const must of ['校验六步', 'C13', 'C14', 'sha256', 'workflow-report.md']) {
+  for (const must of ['校验八步', 'C13', 'C14', 'sha256', 'workflow-report.md', '证据引用存在性', 'platform_context']) {
     assert.ok(ctrl.includes(must), `校验 prompt 缺少「${must}」`)
   }
+})
+
+// ── 3.7 awf-batch 静态约束与排程 ────────────────────────────────────────────
+
+const batchPath = path.join(repoRoot, '.claude/workflows/awf-batch.js')
+
+test('awf-batch.js 满足与 awf.js 相同的平台约束', async () => {
+  const bsrc = fs.readFileSync(batchPath, 'utf8')
+  const bm = bsrc.match(/^export const meta = (\{[\s\S]*?\n\})\n/)
+  assert.ok(bm, 'awf-batch.js 必须以 export const meta 开头')
+  const bmeta = new Function(`return (${bm[1]})`)()
+  assert.equal(bmeta.name, 'awf-batch')
+  for (const banned of ['Date.now', 'Math.random', 'new Date', 'require(', "from 'node:", 'process.env', 'import ']) {
+    assert.ok(!bsrc.includes(banned), `awf-batch.js 不得使用 ${banned}`)
+  }
+  const bbody = bsrc.slice(bm[0].length)
+  const declared = bmeta.phases.map((p) => p.title)
+  for (const m of bbody.matchAll(/^\s*phase:\s*'([^']+)'/gm)) {
+    assert.ok(declared.includes(m[1]), `awf-batch.js 使用了未声明的阶段标题：${m[1]}`)
+  }
+  for (const m of bbody.matchAll(/agentType:\s*'([^']+)'/g)) {
+    assert.ok(fs.existsSync(path.join(repoRoot, '.claude/agents', `${m[1]}.md`)), `awf-batch 派发了不存在的代理 ${m[1]}`)
+  }
+})
+
+async function runBatch(args, script) {
+  const bsrc = fs.readFileSync(batchPath, 'utf8')
+  const bm = bsrc.match(/^export const meta = (\{[\s\S]*?\n\})\n/)
+  const bbody = bsrc.slice(bm[0].length)
+  const wf = new AsyncFunction('args', 'agent', 'log', 'phase', 'budget', bbody)
+  const calls = []
+  const agentImpl = async (prompt, options = {}) => {
+    calls.push({ label: options.label, agentType: options.agentType, prompt })
+    const next = script.shift()
+    if (next === undefined) throw new Error(`未预设的 batch 调用：${options.label}`)
+    return typeof next === 'function' ? next(prompt) : next
+  }
+  const result = await wf(args, agentImpl, () => {}, () => {}, { total: null, spent: () => 0, remaining: () => Infinity })
+  return { result, calls, leftover: script }
+}
+
+const BATCH_PRE = (extra = {}) => ({
+  repoRoot: '/repo',
+  batchId: 'BATCH-001',
+  portfolioFound: true,
+  parallelLimit: 2,
+  resourceLimits: 'ide_windows=2',
+  usList: [
+    {
+      usId: 'US-2026-011', status: 'A3_RUNNING', priority: 1, verifyMode: 'iterative',
+      worktreePath: '/wt/11', worktreeOk: true, headMatches: true,
+      dependsOn: [], dependsSatisfied: true, blockedByConflict: '',
+    },
+  ],
+  stop: { stop: false, reason: '' },
+  ...extra,
+})
+
+test('awf-batch：portfolio 不存在时停在 Preflight，不调度', async () => {
+  const { result, calls } = await runBatch({ batchId: 'BATCH-001' }, [
+    BATCH_PRE({ portfolioFound: false, stop: { stop: true, reason: '缺少 docs/awf/portfolio.yaml' } }),
+  ])
+  assert.equal(result.status, 'stopped')
+  assert.match(result.reason, /portfolio/)
+  assert.equal(calls.length, 1, '只允许 Preflight 一次调用')
+  assert.equal(result.scheduled.length, 0)
+})
+
+test('awf-batch：dryRun 只做 Preflight 与候选筛选', async () => {
+  const { result, calls } = await runBatch({ batchId: 'BATCH-001', dryRun: true }, [BATCH_PRE()])
+  assert.equal(result.status, 'stopped')
+  assert.equal(calls.length, 1)
+  assert.equal(result.candidates.length, 1)
+  assert.match(result.next, /去掉 dryRun/)
+})
+
+test('awf-batch：正常排程返回 scheduled/deferred 与各 US 的下一步命令', async () => {
+  const { result, calls } = await runBatch({ batchId: 'BATCH-001' }, [
+    BATCH_PRE(),
+    {
+      scheduled: [{ usId: 'US-2026-011', stage: 'A3', verifyMode: 'iterative', worktree: '/wt/11', nextCommand: '/etp-awf-run US-2026-011 --verify iterative --worktree /wt/11', reason: '优先级最高' }],
+      deferred: [{ usId: 'US-2026-013', reason: '与 US-2026-011 在 ETP_RELATED_PARTY 上冲突', waitingFor: 'US-2026-011' }],
+      notes: '本轮两个 US 互斥',
+    },
+  ])
+  assert.equal(calls.length, 2)
+  assert.equal(result.status, 'stopped')
+  assert.equal(result.scheduled.length, 1)
+  assert.equal(result.deferred.length, 1)
+  assert.match(result.next, /\/etp-awf-run US-2026-011/)
+})
+
+test('awf-batch：排程返回空时报错，不静默成功', async () => {
+  const { result } = await runBatch({ batchId: 'BATCH-001' }, [BATCH_PRE(), null])
+  assert.equal(result.status, 'error')
+  assert.match(result.error, /排程/)
 })
 
 // ── 4. 运行 ────────────────────────────────────────────────────────────────

@@ -1,62 +1,93 @@
 # 技术方案设计工作流（AWF）
 
-本仓库用 Claude Code 的多 Agent 能力，把「US 获取 → 需求澄清 → 代码影响分析 → 技术设计 → 设计评审 → 正式交付」标准化为一条可追溯、可中断、可回流的流程。
+本仓库用 Claude Code 的多 Agent 能力，把「US 获取 → 需求澄清 → 代码影响分析 → 技术设计 → 独立评审 → 正式交付」标准化为一条可追溯、可中断、可回流的流程。**设计依据：`Agent技术方案设计-最终版-V1.md`**；本章只写约束与清单，不重复设计论证。
 
-本文件是入口约定。可执行的 workflow 脚本见 `.claude/workflows/awf.js`，流程规则（状态机、派发协议、门禁细则、增量重跑、异常处理）见 `.claude/skills/etp-awf-workflow/references/orchestration-rules.md`，执行前必须读取这两份。
+必读：
+
+1. 仓库根 `AGENTS.md`——第 1 章财经云架构（L0）、第 2 章 ETP 边界（L1）、第 3 章检索纪律。**这三章是流程的先验知识，缺失即锚点失效。**
+2. `.claude/skills/etp-awf-workflow/SKILL.md`
+3. `.claude/skills/etp-awf-workflow/references/orchestration-rules.md`（状态与派发、八步校验、门禁、增量重跑、批次、异常处理）
+4. `.claude/workflows/awf.js`（单 US 编排）、`.claude/workflows/awf-batch.js`（多 US 批次）
 
 ## 何时启用
 
-出现以下意图时启用本工作流：
-
 - 输入产品 US / 需求，要求做需求澄清、影响分析或技术方案设计
-- 需要从内部平台取回 US（含附件、图片、外部参考）并过滤出后端范围
-- 要求评估某个改动的代码影响范围、兼容性、多租户风险
-- 要求对已有技术方案做评审或评审整改
-- 用户输入 `/etp-awf-start`、`/etp-awf-run`、`/etp-awf-gate`、`/etp-awf-status`、`/etp-awf-rerun`、`/etp-awf-review`
+- 从内部平台取回 US（含附件、图片、外部参考）并过滤出后端范围
+- 评估某个改动的代码影响范围、兼容性、多租户风险
+- 对已有技术方案做评审或评审整改
+- 输入 `/etp-awf-start`、`/etp-awf-run`、`/etp-awf-batch`、`/etp-awf-gate`、`/etp-awf-status`、`/etp-awf-rerun`、`/etp-awf-review`
 
 普通编码、修 bug、写单测不触发本工作流。
 
+## 运行平台事实（决定一切设计的约束）
+
+| 原语 | 能做 | 不能做 |
+| --- | --- | --- |
+| Workflow 脚本 | 状态路由、`agent()` 派发、收结构化结果、返回停点 | 无文件系统、无网络、**不能阻塞等人**、不能嵌套 |
+| 子代理 | 独立上下文执行一个阶段，可读写工作区 | **不能再派发**、无记忆、可能返回 `null` |
+| 技能 | 可复用规则与模板，被显式读取 | 不会被自动加载，靠强制阅读表 |
+| 命令 | 主线程人机交互，可读写、可等人 | 只存在于主线程 |
+
+由此：A0 必须拆成**决策层（脚本）/ 执行层（`etp-awf-controller`）/ 门禁层（命令）**；`workflow-manifest.yaml` 的 `status` 只允许主线程命令与 controller 写；所有等待都是「停点」。
+
 ## 角色
 
-| 角色 | 载体 | 职责 |
-| --- | --- | --- |
-| A0 控制面 | `.claude/workflows/awf.js` 编排脚本 + `etp-awf-controller` 子代理（执行层）+ 主线程的 `/etp-awf-*` 命令 | 基线校验、状态机、产物版本、门禁停点、一致性校验、多 US 调度 |
-| A1 | `etp-requirement-collector` 子代理 | 调 `etp-requirement-fetch` 取 US、固化快照、过滤后端范围、登记缺口 |
-| A2 | `etp-requirement-analyst` 子代理 | 需求澄清、规则来源、验收标准、待确认决策 |
-| A3 | `etp-impact-analyst` 子代理 | 代码触点、功能影响、数据/契约/租户风险、证据、跨 US 冲突 |
-| A4 | `etp-technical-designer` 子代理 | 详细设计、ADR、兼容迁移、发布回滚、检查项回应、文件清单 |
-| A5 | `etp-design-reviewer` 子代理 | 独立复核需求/影响/设计/检查项/跨 US 一致性、修订指令 |
+| 角色 | 载体 | 职责 | 写哪里 |
+| --- | --- | --- | --- |
+| A0 决策层 | `.claude/workflows/awf.js`、`awf-batch.js` | 状态路由、派发顺序、停点、上限与预算守卫 | 不写文件 |
+| A0 执行层 | `etp-awf-controller` 子代理 | Preflight（含工作树/知识层校验）、八步校验、C01–C24、sha256 登记、ART-43 覆盖矩阵计算、ART-49 汇总、读修订指令 | 只写 `00-workflow/` |
+| A0 门禁层 | `/etp-awf-*` 命令 | 展示阻断项、记录人工结论、改状态、建工作树 | manifest 与产物目录 |
+| A1 | `etp-requirement-collector` | 取 US、固化快照、多模态识图、按 L0/L1 判边界、过滤后端范围 | `01-source/` |
+| A2 | `etp-requirement-analyst` | 规则与来源、AC、范围、术语校验、待决策、冲突 | `02-requirement/` |
+| A3 | `etp-impact-analyst` | 三级检索阶梯 + 运行时四通道 → 触点、风险、证据、数据与契约事实 | `03-impact/` |
+| A4 | `etp-technical-designer` | 设计、ADR、`schema.sql`、接口/MQ 说明、兼容迁移、文件清单 | `04-design/` |
+| A5 | `etp-design-reviewer` | 八层独立复核、独立复算覆盖矩阵与 D/I 检查项、修订指令 | `05-review/` |
 
-A0 控制面不是子代理：编排逻辑在 `.claude/workflows/awf.js` 脚本里，门禁停点与状态写入由主线程的 `/etp-awf-gate`、`/etp-awf-run` 命令承担。A0 执行层（Preflight、产物校验、登记）由 `etp-awf-controller` 子代理承担，只写 `00-workflow/`。A1–A5 是子代理，由脚本的 `agent(prompt, opts)` 以 `opts.agentType` 指定；子代理不能嵌套派发，workflow 内的 agent 也不能再嵌套 workflow。
+## 三种验证模式（与 change_tier 正交）
+
+| 模式 | 人的介入 | 门禁 | 产物 |
+| --- | --- | --- | --- |
+| `quick` | 无 | 不进 G1/G2/G3，记 `approval_status: AUTO_SKIPPED`（**含义是「未评审」**） | 全 `DRAFT`，**禁交付**；缺口进 ART-49 |
+| `iterative`（默认） | 只裁核心要素 CE-01…CE-09 | 进 G1/G2/G3 | `VALID`，可交付 |
+| `final` | 全部模糊要素 AE-01…AE-09 | 进 G1/G2/G3，全审 | `VALID`，G3 后冻结 |
+
+`change_tier`（T0/T1/T2）只决定分析深度；**两个维度都只能升级不能降级**。
 
 ## 硬性规则
 
-1. **人工门禁不可自动通过**：G1/G2/G3 必须拿到用户在对话中的明确决定，才能写入审批记录。
-2. **基线由人工提供**：分支、commit、图谱版本、docs 与 skills 版本由用户给出；A0 只校验、登记、判定失效，不得自行取当前 HEAD 或切换版本。
-3. **原始需求快照只读**：`01-source/` 下的正文与附件不得改写；内容块不得静默丢弃，剔除必须有理由。
-4. **不写业务代码**：本工作流只产出文档与结构化产物；除修正产物文件外不改仓库代码。
-5. **证据优先**：影响点、技术决策必须能指向代码位置、图谱节点、文档条款或人工确认；无证据写 `evidence_gap`，不得推断为「无影响」。
-6. **不扩大需求**：发现遗漏只能提问题，不能把推断写成已确认需求。
-7. **职责分离**：A1 不解释需求，A2 不评估代码，A3 不设计实现，A4 不改影响范围，A5 不替 A4 改设计。
-8. **检查项逐条留痕**：A3–A5 适用检查项必须给 `pass/fail/not_applicable`，`not_applicable` 需理由。
-9. **版本不覆盖**：每次产出或人工修改都递增版本；旧版本依赖 git 历史保留，禁止原地覆盖后不留痕。
-10. **draft 不得交付**：draft 产物必须带 `DRAFT` 标记，不得作为开发交接依据。
+1. **人工门禁不可自动通过**：G1/G2/G3 必须拿到用户明确决定才写审批记录；`quick` 的 `AUTO_SKIPPED` 是「未评审」，不是「通过」。
+2. **基线由人工提供**：repository（含 `base_commit`）、knowledge_graph、L0/L1 知识层、documentation、skills、runtime_channels 六项由人给出；A0 只校验、登记、判定失效，不取当前 HEAD、不切换图谱版本。
+3. **每个 US 一棵工作树**：分支 `awf/<US-ID>`，`head_commit` 必须等于 `base_commit`（C12）；产物写回本仓库 `docs/awf/<US-ID>/`，工作树内代码只读。
+4. **原始需求快照只读**：`01-source/raw.md` 与 `assets/` 不得改写；内容块不得静默丢弃，剔除必须有理由（C13）。
+5. **不写业务代码**：只产出文档与结构化产物；`dbx` 永远只读，IDE 写操作类工具一律不授予。
+6. **证据优先且分级**：找定义/引用/实现/调用链必须先 L1（intellij-index 语义检索），降级到 grep 必须登记 `degraded`；无证据写 `evidence_gap`，不得断言「无影响」。
+7. **运行时事实不靠猜**：动态配置/条件装配/反射/MQ 拓扑按四通道取证；通道未登记即不可用；不可用写 `needs_runtime_confirm`。
+8. **不扩大需求**：发现遗漏只能提问题，不能把推断写成已确认需求（C02）。
+9. **职责分离**：A1 不解释需求，A2 不评代码，A3 不给方案，A4 不扩范围且不自算覆盖矩阵，A5 不改设计。
+10. **检查项逐条留痕**：S01–S15、D01–D12、I01–I12 适用项必须给 `pass/fail/not_applicable`，后者需理由（C15）。
+11. **版本不覆盖**：每次产出或人工修改都递增版本；旧版本靠 git 与 `revision-history/` 保留。
+12. **`quick` 产物不得交付**：`COMPLETED_AUTO` 不是交付态，需可交付时改 `--verify iterative|final` 重走门禁。
 
-## 必读 Skill 与规则
+## 技能表
 
-| Skill | 何时读 |
-| --- | --- |
-| `.claude/skills/etp-awf-workflow/SKILL.md` | 每次 `/etp-awf-*` 与每个子代理启动时 |
-| `.claude/skills/etp-awf-workflow/references/orchestration-rules.md` | 每次 `/etp-awf-run`、每个子代理派发前（状态与派发协议、门禁、增量重跑、异常处理、完成条件） |
-| `.claude/skills/etp-requirement-fetch/SKILL.md` | A1 获取 US 前（当前为占位实现） |
-| `.claude/skills/etp-project-checklist/SKILL.md` | A3/A4/A5 执行项目检查项前（当前为占位实现） |
-| `.claude/skills/etp-code-graph-query/SKILL.md` | A3/A5 查询代码与图谱前 |
-| `.claude/skills/etp-legacy-saas-analysis/SKILL.md` | A2–A5 做 SaaS 专项判断时 |
-| `.claude/skills/etp-design-doc-writing/SKILL.md` | A1/A2/A3/A4 写文档前 |
-| `.claude/skills/etp-design-review/SKILL.md` | A5 评审、G3 前自查 |
+| Skill | 何时读 | 提供什么 |
+| --- | --- | --- |
+| `etp-awf-workflow` | 每次 `/etp-awf-*`、每个子代理启动 | 状态机、产物协议、C01–C24 与 CE/AE 要素、门禁、上下文装配、编排规则 |
+| `etp-requirement-fetch` | A1 取 US | 平台对接（当前占位，待接平台接口） |
+| `etp-project-checklist` | A3/A4/A5 执行检查项 | 项目特有检查项（当前占位，待接在线文档） |
+| `etp-code-graph-query` | A3/A5/A4 检索前后 | **三级检索阶梯**：IDE 语义 → 图谱 → 静态降级；证据七型 + `ide_index` |
+| `etp-platform-capability` | A3/A4/A5 判断「是否用了/是否绕过平台封装」 | HIS 能力目录（封装入口、约束、检索关键词、常见坑） |
+| `etp-runtime-evidence` | A3/A5 需要运行时事实 | 四通道（`dbx` / `ij-debugger` / 平台入口 / 可观测）、授权红线、证据格式 |
+| `etp-data-schema-design` | A4 数据设计、A5 数据专项 | DDL/DML 规范（渐进式）、可直接执行 SQL 模板、D01–D12 |
+| `etp-api-mq-design` | A4 契约设计、A5 契约专项 | 接口/MQ 规范（渐进式）、给开发者的文档模板、I01–I12 |
+| `etp-legacy-saas-analysis` | A2–A5 SaaS 判断 | 多租户、存量兼容、迁移、权限、计费、MQ、可观测性；S01–S15 |
+| `etp-design-doc-writing` | A1–A4 落盘文档前 | 双产物规范与模板（含 ART-46/47/48） |
+| `etp-design-review` | A5 评审、G3 前自查 | 八层评审标准、问题分级、修订指令格式 |
 
 ## 产物位置
 
-`docs/awf/<US-ID>/` 下按 `00-workflow` … `05-review` 分目录，结构见 `.claude/skills/etp-awf-workflow/references/artifact-protocol.md`。多 US 批次另有 `docs/awf/portfolio.yaml`（ART-04）。
+`docs/awf/<US-ID>/` 下 `00-workflow` … `05-review`；批次另有 `docs/awf/portfolio.yaml`（ART-04）。结构见 `.claude/skills/etp-awf-workflow/references/artifact-protocol.md`。
 
-状态以 `00-workflow/workflow-manifest.yaml` 为唯一事实来源，任何阶段推进前先读它。
+新增产物（相对旧版）：**ART-45** `04-design/schema/schema.sql`(+`rollback.sql`)、**ART-46** `04-design/data-design.md`、**ART-47** `04-design/contracts/api-spec.md`、**ART-48** `04-design/contracts/mq-spec.md`、**ART-49** `00-workflow/omissions.md`（`quick` 必产）。
+
+状态以 `00-workflow/workflow-manifest.yaml` 为唯一事实来源；状态集、C 规则、产物路径的唯一事实源是 `orchestration-rules.md` 与 `artifact-protocol.md`，其它位置只能引用，由 `tests/awf-workflow.test.mjs` 断言一致。
