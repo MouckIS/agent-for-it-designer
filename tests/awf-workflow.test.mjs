@@ -16,7 +16,9 @@ const repoRoot = path.resolve(here, '..')
 const scriptPath = path.join(repoRoot, '.claude/workflows/awf.js')
 const rulesPath = path.join(repoRoot, '.claude/skills/etp-awf-workflow/references/orchestration-rules.md')
 
-const src = fs.readFileSync(scriptPath, 'utf8')
+// 归一化行尾：仓库 core.autocrlf=true，检出可能是 CRLF；比对逻辑必须与行尾无关。
+const normalize = (text) => text.replace(/\r\n/g, '\n')
+const src = normalize(fs.readFileSync(scriptPath, 'utf8'))
 
 // ── 1. 拆出 meta 与脚本正文 ─────────────────────────────────────────────────
 
@@ -61,7 +63,7 @@ assert.ok(agentTypes.size >= 6, `至少应派发 6 类代理（A0 控制器 + A1
 for (const t of agentTypes) {
   const f = path.join(repoRoot, '.claude/agents', `${t}.md`)
   assert.ok(fs.existsSync(f), `agentType「${t}」没有对应的 .claude/agents/${t}.md`)
-  const fm = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n').match(/^---\n([\s\S]*?)\n---/)
+  const fm = normalize(fs.readFileSync(f, 'utf8')).match(/^---\n([\s\S]*?)\n---/)
   assert.ok(fm, `${t}.md 缺少 frontmatter`)
   assert.ok(new RegExp(`^name:\\s*${t}$`, 'm').test(fm[1]), `${t}.md 的 frontmatter name 必须等于文件名`)
 }
@@ -84,7 +86,7 @@ for (const s of STATES) {
 }
 
 // 五个阶段与其 C 检查项必须与 orchestration-rules.md §2.4 一致
-const rules = fs.readFileSync(rulesPath, 'utf8')
+const rules = normalize(fs.readFileSync(rulesPath, 'utf8'))
 const EXPECT_CHECKS = {
   A1: ['C13', 'C14'],
   A2: ['C01', 'C02'],
@@ -470,7 +472,7 @@ test('阶段 prompt 含必读、基线、约束与输出目录', async () => {
 const batchPath = path.join(repoRoot, '.claude/workflows/awf-batch.js')
 
 test('awf-batch.js 满足与 awf.js 相同的平台约束', async () => {
-  const bsrc = fs.readFileSync(batchPath, 'utf8')
+  const bsrc = normalize(fs.readFileSync(batchPath, 'utf8'))
   const bm = bsrc.match(/^export const meta = (\{[\s\S]*?\n\})\n/)
   assert.ok(bm, 'awf-batch.js 必须以 export const meta 开头')
   const bmeta = new Function(`return (${bm[1]})`)()
@@ -489,7 +491,7 @@ test('awf-batch.js 满足与 awf.js 相同的平台约束', async () => {
 })
 
 async function runBatch(args, script) {
-  const bsrc = fs.readFileSync(batchPath, 'utf8')
+  const bsrc = normalize(fs.readFileSync(batchPath, 'utf8'))
   const bm = bsrc.match(/^export const meta = (\{[\s\S]*?\n\})\n/)
   const bbody = bsrc.slice(bm[0].length)
   const wf = new AsyncFunction('args', 'agent', 'log', 'phase', 'budget', bbody)

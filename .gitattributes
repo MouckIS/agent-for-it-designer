@@ -1,0 +1,9 @@
+# 统一换行：文本文件在仓库内一律 LF。
+# 项目里有 shell 脚本、workflow JS 与大量 Markdown，CRLF 会让「按行解析」的
+# 校验与测试出现环境相关的假失败（tests/awf-workflow.test.mjs 曾因 core.autocrlf
+# 检出为 CRLF 而误报）。二进制资产保持原样。
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.zip binary
+*.svg text eol=lf
