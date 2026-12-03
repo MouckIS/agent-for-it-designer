@@ -22,6 +22,7 @@ import {
   CHECKS,
   CHECK_IDS,
   ARTIFACTS,
+  normalizeVerifyMode,
 } from './constants.js'
 import {
   Store,
@@ -48,9 +49,20 @@ import {
 import { runScript, subagentAgent } from './runner.js'
 import { runChecks, gateChecks, gatePassed } from './checks.js'
 
+/** Safe nested read: returns undefined instead of throwing on a missing parent. */
+function at0(value, ...path) {
+  let cursor = value
+  for (const step of path) {
+    if (cursor === null || cursor === undefined) return undefined
+    cursor = cursor[step]
+  }
+  return cursor
+}
+
 /** The state a stage's verification currently expects next. */
+/** Fallback stage exit when the manifest carries no explicit next state. */
 const DEFAULT_NEXT_STATE = {
-  A1: 'WAITING_G1',
+  A1: 'A2_RUNNING',
   A2: 'WAITING_G1',
   A3: 'WAITING_G2',
   A4: 'WAITING_G3',
@@ -231,14 +243,26 @@ export async function startWorkflow(store, request) {
     throw new StoreError('EEXISTS', `${usId} 已有 workflow-manifest.yaml：用 /etp-awf-status 查看，不要重复 start`)
   }
   const baseline = request.baseline || {}
-  const missing = ['repository', 'knowledge_graph', 'documentation', 'skills'].filter(key => {
+  // 六项基线（final design §5.3）：repository（含 base_commit）/ knowledge_graph /
+  // platform_context（AGENTS.md 的 L0/L1）/ documentation / skills / runtime_channels。
+  const REQUIRED_BASELINE = ['repository', 'knowledge_graph', 'platform_context', 'documentation', 'skills', 'runtime_channels']
+  const missing = REQUIRED_BASELINE.filter(key => {
     const value = baseline[key]
     return value === undefined || value === null || String(value).trim?.() === '' || (typeof value === 'object' && Object.keys(value).length === 0)
   })
   if (missing.length > 0) {
-    throw new StoreError('EBASELINE', `基线缺少：${missing.join('、')}。基线必须由人提供，插件不自行取当前 HEAD。`)
+    throw new StoreError('EBASELINE', `基线缺少：${missing.join('、')}。基线必须由人提供，插件不自行取当前 HEAD，也不会替你猜 L0/L1 章节。`)
   }
-  const mode = request.mode === 'draft' ? 'draft' : 'final'
+  // 工作树是硬前提：每 US 一棵，head_commit 必须等于 base_commit（C12）。
+  const worktree = request.worktree
+  if (worktree === undefined || worktree === null || String(worktree.path ?? '').trim() === '') {
+    throw new StoreError('EWORKTREE', '缺少 worktree.path：每个 US 必须先在当前分支上创建独立工作树（git worktree add），并在基线登记路径与 base_commit。')
+  }
+  const baseCommit = String(worktree.base_commit ?? at0(baseline, 'repository', 'base_commit') ?? '').trim()
+  if (baseCommit === '') {
+    throw new StoreError('EWORKTREE', '缺少 worktree.base_commit：工作树 HEAD 必须能与基线 commit 比对，否则 C12 无法判定。')
+  }
+  const verifyMode = normalizeVerifyMode(request.verifyMode) ?? normalizeVerifyMode(request.mode) ?? 'iterative'
   await store.ensureLayout(usId)
   const baselineId = request.baselineId || 'BASE-001'
   const baselineDoc = {
@@ -248,16 +272,29 @@ export async function startWorkflow(store, request) {
       provided_by: String(request.providedBy ?? '').trim() || null,
       provided_at: nowIso(),
       confirmed: request.confirmed !== false,
+      verify_mode: verifyMode,
       repository: baseline.repository,
+      worktree: {
+        path: String(worktree.path),
+        branch: String(worktree.branch ?? `awf/${usId}`),
+        base_commit: baseCommit,
+        head_commit: String(worktree.head_commit ?? baseCommit),
+        ide_opened: Boolean(worktree.ide_opened ?? false),
+      },
       knowledge_graph: baseline.knowledge_graph,
+      platform_context: baseline.platform_context,
+      platform_capabilities: baseline.platform_capabilities ?? null,
       documentation: baseline.documentation,
+      runtime_channels: baseline.runtime_channels,
       skills: baseline.skills,
     },
   }
   await store.writeYaml(usId, 'ART-01', baselineDoc)
   const manifestRecord = await store.readManifest(usId)
-  const manifest = manifestRecord?.manifest ?? emptyManifest(usId, mode, baselineId)
-  manifest.mode = mode
+  const manifest = manifestRecord?.manifest ?? emptyManifest(usId, verifyMode, baselineId)
+  manifest.verify_mode = verifyMode
+  // `mode` 字段保留给旧调用方读取，值恒等于 verify_mode；新代码只认 verify_mode。
+  manifest.mode = verifyMode
   manifest.baseline_id = baselineId
   manifest.status = 'BASELINE_CONFIRMED'
   manifest.current_stage = 'A1'
@@ -269,15 +306,18 @@ export async function startWorkflow(store, request) {
     `# AWF 执行报告 ${usId}`,
     '',
     `- 创建时间：${nowIso()}`,
-    `- 模式：${mode}`,
+    `- 验证模式：${verifyMode}（quick=不停门禁且禁交付；iterative=只审核心要素；final=全审）`,
+    `- 工作树：${String(worktree.path)}（base=${baseCommit}）`,
     `- 基线：${baselineId}`,
     `- US 来源：${String(request.usRef ?? '').trim() || '未提供，由 A1 获取'}`,
     `- 提供人：${String(request.providedBy ?? '').trim() || '未记录'}`,
   ])
   return {
     usId,
-    mode,
+    mode: verifyMode,
+    verifyMode,
     baselineId,
+    worktree: manifest.baseline_id !== undefined ? String(worktree.path) : null,
     state: manifest.status,
     dir: store.usDir(usId),
     next: '/etp-awf-run',
@@ -311,7 +351,11 @@ export async function runDispatch(deps, request) {
     }
   }
   const manifest = manifestRecord.manifest
-  const mode = request.mode === 'draft' ? 'draft' : manifest.mode || 'final'
+  const verifyMode = normalizeVerifyMode(request.verifyMode)
+    ?? normalizeVerifyMode(request.mode)
+    ?? normalizeVerifyMode(manifest.verify_mode)
+    ?? normalizeVerifyMode(manifest.mode)
+    ?? 'iterative'
   if (request.forceStage !== undefined) {
     const expected = STAGE_OF_STATE[manifest.status]
     if (expected !== request.forceStage) {
@@ -349,7 +393,7 @@ export async function runDispatch(deps, request) {
   for (const stageId of STAGE_ORDER) {
     prompts[stageId] = buildStagePrompt(stageId, {
       usId,
-      mode,
+      mode: verifyMode,
       usRef: request.usRef,
       workdir,
       baseline: baselineSummary,
@@ -360,7 +404,7 @@ export async function runDispatch(deps, request) {
   const tables = routingTables()
   const args = {
     usId,
-    mode,
+    verifyMode,
     workdir,
     state: manifest.status,
     maxActions: clampMaxActions(request.maxActions),
@@ -553,10 +597,12 @@ export async function recordGate(store, request) {
 }
 
 /** The state a gate's approval leads to, per DS-V5 §12.5. */
-export function gateSuccessor(gateId, mode) {
+export function gateSuccessor(gateId, verifyMode) {
+  const mode = normalizeVerifyMode(verifyMode) ?? 'iterative'
   if (gateId === 'G1') return 'A3_RUNNING'
   if (gateId === 'G2') return 'A4_RUNNING'
-  // G3: draft runs stop at the design, final runs freeze for delivery.
+  // G3 是交付冻结：quick 模式下本不该走到 G3（门禁不进入），若真到了说明
+  // manifest 与模式不一致，此时仍按正式冻结处理，但调用方要给出警告。
   return 'COMPLETED'
 }
 

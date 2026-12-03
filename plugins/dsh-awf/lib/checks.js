@@ -1,5 +1,6 @@
 /**
- * The C rules (C01–C20) from DS-V5 §4.2.
+ * The C rules (C01–C24) — C01–C16 from gates-and-checks.md, C17–C20 added by
+ * the final design (§9.4), and C21–C24 the rules formerly numbered C17–C20.
  *
  * Each rule is a pure function of the artifacts on disk plus the workflow
  * manifest, so the same rule can gate a gate, gate a stage verification and be
@@ -10,7 +11,7 @@
 
 import { createHash } from 'node:crypto'
 import { dump } from './yaml.js'
-import { CHECKS, CHECK_IDS, GATES } from './constants.js'
+import { CHECKS, CHECK_IDS, GATES, normalizeVerifyMode } from './constants.js'
 
 const PASS = 'pass'
 const FAIL = 'fail'
@@ -88,9 +89,19 @@ function collectRefs(value, found = []) {
  * @param {string[]} [input.notes] human notes keyed by check id (`not_applicable` reasons)
  * @param {(path: string) => Promise<boolean>} [input.existsFile]
  * @param {string[]} [input.modules] module names used by C19
- * @param {string} [input.mode] `draft` | `final` | `batch`
+ * @param {string} [input.mode] legacy `draft`/`final`; mapped to a verify mode
+ * @param {string} [input.verifyMode] `quick` | `iterative` | `final`
  * @param {string[]} [input.only] restrict to these ids
  */
+/** Legacy `mode` on the manifest, read without throwing. */
+function ctx_modeOf(input) {
+  try {
+    return at(input.manifest, 'mode')
+  } catch {
+    return undefined
+  }
+}
+
 export async function runChecks(input) {
   const ids = input.only && input.only.length > 0 ? input.only.filter(id => CHECK_IDS.includes(id)) : CHECK_IDS
   const ctx = {
@@ -101,8 +112,16 @@ export async function runChecks(input) {
     ledger: input.ledger || {},
     notes: input.notes || {},
     existsFile: input.existsFile || (async () => true),
+    // `fileProbe` answers "does this path exist under the US dir?"; C20 needs it for
+    // the schema.sql / rollback.sql pair. Absent probe ⇒ treated as "not a file".
+    fileProbe: input.fileProbe,
     modules: input.modules || [],
     mode: input.mode || at(input.manifest, 'mode') || 'final',
+    // verify_mode drives C17 (core-element closure) and C18 (ART-49 completeness).
+    verifyMode: normalizeVerifyMode(input.verifyMode)
+      ?? normalizeVerifyMode(at(input.manifest, 'verify_mode'))
+      ?? normalizeVerifyMode(ctx_modeOf(input))
+      ?? 'iterative',
   }
   const rules = {
     C01: checkC01,
@@ -125,6 +144,10 @@ export async function runChecks(input) {
     C18: checkC18,
     C19: checkC19,
     C20: checkC20,
+    C21: checkC21,
+    C22: checkC22,
+    C23: checkC23,
+    C24: checkC24,
   }
   const results = []
   for (const id of ids) results.push(await rules[id](ctx))
@@ -213,7 +236,20 @@ function checkC04(ctx) {
   if (entries.length === 0) return result('C04', NA, '', '尚未产出 ART-30')
   const risky = entries.filter(impact => impact.risk === 'BLOCKER' || impact.risk === 'HIGH')
   if (risky.length === 0) return result('C04', PASS, '无 BLOCKER/HIGH 风险触点')
-  if (ctx.mode === 'draft') return result('C04', PASS, `${risky.length} 个高风险触点，draft 模式豁免`, 'draft 产物不得交付')
+  if (ctx.verifyMode === 'quick') {
+    // quick 不进 G2，但这不是「豁免」：必须在 approvals 落 AUTO_SKIPPED（含义是
+    // 「未评审」），并把高风险触点逐条写入 ART-49，否则不允许通过。
+    const approval = String(at(ctx.manifest, 'approvals', 'G2', 'status') ?? '')
+    if (approval !== 'AUTO_SKIPPED') {
+      return result('C04', FAIL, `G2 状态为 ${approval || '缺失'}`, 'quick 模式下必须记 AUTO_SKIPPED（未评审），不得记为 APPROVED')
+    }
+    const omissions = String(ctx.markdown['ART-49'] ?? '')
+    const unrecorded = risky.map(item => item.id).filter(id => !omissions.includes(id))
+    if (unrecorded.length > 0) {
+      return result('C04', FAIL, unrecorded.join('、'), 'quick 模式下每个 HIGH/BLOCKER 触点都要逐条写入 ART-49')
+    }
+    return result('C04', PASS, `${risky.length} 个高风险触点已在 ART-49 记录，G2 记 AUTO_SKIPPED`, 'quick 产物不得交付')
+  }
   const status = at(ctx.manifest, 'approvals', 'G2', 'status')
   if (status === 'APPROVED') return result('C04', PASS, `${risky.map(item => item.id).join('、')} 高风险，G2 已批准`)
   return result('C04', FAIL, `${risky.map(item => item.id).join('、')} 为 BLOCKER/HIGH，G2 状态为 ${status ?? '缺失'}`, '高风险需先经 G2 确认')
@@ -364,14 +400,38 @@ function checkC12(ctx) {
   const staleStages = list(manifest.stale).filter(entry => entry.resolved !== true)
   const liveStale = staleStages.filter(entry => at(manifest, 'artifacts', entry.stage, 'status') === 'STALE')
   if (ctx.mode === 'final' && liveStale.length > 0) problems.push(`STALE 产物：${liveStale.map(entry => entry.stage).join('、')}`)
-  if (ctx.mode === 'final') {
-    const baseline = ctx.baseline
+  const baseline = ctx.baseline
+  const strict = ctx.verifyMode !== 'quick'
+  if (strict) {
     const confirmed = at(baseline, 'baseline', 'confirmed') ?? at(baseline, 'confirmed')
-    if (baseline === undefined) problems.push('final 模式缺 analysis-baseline.yaml')
-    else if (confirmed !== true) problems.push('final 模式下基线未确认')
+    if (baseline === undefined) problems.push('缺 analysis-baseline.yaml')
+    else if (confirmed !== true) problems.push('基线未确认')
   }
-  if (problems.length > 0) return result('C12', FAIL, problems.join('；'), '统一 baseline_id 并重新生成 STALE 产物')
-  return result('C12', PASS, `全部产物 baseline_id=${baselineId ?? '未登记'}`)
+  // 工作树是硬前提：每 US 一棵，HEAD 必须等于 base_commit（final design §5.3）。
+  const worktree = at(baseline, 'baseline', 'worktree')
+  if (worktree === undefined) {
+    problems.push('基线缺 worktree 段：每个 US 必须在当前分支创建独立工作树')
+  } else {
+    const baseCommit = String(worktree.base_commit ?? '').trim()
+    const headCommit = String(worktree.head_commit ?? '').trim()
+    if (baseCommit === '') problems.push('worktree.base_commit 为空')
+    if (headCommit === '') problems.push('worktree.head_commit 为空')
+    if (baseCommit !== '' && headCommit !== '' && baseCommit !== headCommit) {
+      problems.push(`工作树 HEAD（${headCommit}）与 base_commit（${baseCommit}）不一致`)
+    }
+  }
+  // 知识层 L0/L1 必须登记且内容哈希与磁盘一致（final design §2.5）。
+  const platformContext = at(baseline, 'baseline', 'platform_context')
+  if (platformContext === undefined) problems.push('基线缺 platform_context：AGENTS.md 的 L0/L1 章节是流程的先验知识')
+  else {
+    for (const level of ['l0', 'l1']) {
+      const entry = at(platformContext, level)
+      if (entry === undefined || String(entry ?? '').trim() === '') problems.push(`platform_context.${level} 为空`)
+    }
+    if (at(platformContext, 'content_hash') === undefined) problems.push('platform_context 缺 content_hash')
+  }
+  if (problems.length > 0) return result('C12', FAIL, problems.join('；'), '统一 baseline_id、对齐工作树 HEAD、补 L0/L1 知识层后重新生成 STALE 产物')
+  return result('C12', PASS, `全部产物 baseline_id=${baselineId ?? '未登记'}；工作树 HEAD 与 base_commit 一致；L0/L1 已登记`)
 }
 
 // C13 — no content block disappears without a stated scope.
@@ -462,12 +522,175 @@ function checkC16(ctx) {
   return result('C16', PASS, `${conflicts.length} 处跨 US 重叠已登记`)
 }
 
-// C17 — the coverage matrix must be recomputable from upstream artifacts.
-function checkC17(ctx) {
+// ── C17–C20: the four rules added by final design §9.4 ──────────────────────
+
+/** The nine core elements of final design §4.3. */
+const CORE_ELEMENTS = ['CE-01', 'CE-02', 'CE-03', 'CE-04', 'CE-05', 'CE-06', 'CE-07', 'CE-08', 'CE-09']
+/** The nine ambiguous elements of final design §4.3. */
+const AMBIGUOUS_ELEMENTS = ['AE-01', 'AE-02', 'AE-03', 'AE-04', 'AE-05', 'AE-06', 'AE-07', 'AE-08', 'AE-09']
+
+/** Every element closure record the artifacts carry. */
+function elementRecords(ctx) {
+  const records = []
+  const push = (source, entry) => {
+    if (entry === null || entry === undefined) return
+    records.push({ ...entry, _source: source })
+  }
+  for (const entry of list(at(ctx.artifacts['ART-30'], 'impact_analysis', 'core_elements'))) push('ART-30', entry)
+  for (const entry of list(at(ctx.artifacts['ART-30'], 'impact_analysis', 'ambiguous_elements'))) push('ART-30', entry)
+  for (const entry of list(at(ctx.artifacts['ART-40'], 'technical_design', 'core_elements'))) push('ART-40', entry)
+  for (const entry of list(at(ctx.artifacts['ART-50'], 'review', 'core_elements'))) push('ART-50', entry)
+  for (const entry of list(at(ctx.artifacts['ART-50'], 'review', 'ambiguous_elements'))) push('ART-50', entry)
+  return records
+}
+
+function elementIdOf(entry) {
+  return String(entry.element_id ?? entry.elementId ?? entry.id ?? '').trim()
+}
+
+function elementIsClosed(entry) {
+  const status = String(entry.status ?? entry.decision_status ?? entry.disposition ?? '').trim().toLowerCase()
+  if (status === '') return false
+  if (['pending', 'open', 'deferred', 'unresolved', 'todo'].includes(status)) return false
+  // A record must say *what* was decided, not only that it was decided.
+  return String(entry.note ?? entry.resolution ?? entry.disposition_note ?? '').trim() !== '' || status === 'not_applicable' || status === 'ignored'
+}
+
+// C17 — core elements must be closed under iterative/final.
+async function checkC17(ctx) {
+  const verifyMode = ctx.verifyMode ?? 'iterative'
+  if (verifyMode === 'quick') return result('C17', NA, '', 'quick 模式不强制核心要素闭合（C18 要求逐条记入 ART-49）')
+  const records = elementRecords(ctx)
+  const byId = new Map()
+  for (const entry of records) byId.set(elementIdOf(entry), entry)
+  const open = []
+  const missing = []
+  for (const id of CORE_ELEMENTS) {
+    const entry = byId.get(id)
+    if (entry === undefined) { missing.push(id); continue }
+    if (!elementIsClosed(entry)) open.push(id)
+  }
+  // 两类问题一起报：只报 pending 会让人以为补齐了那一条就通过。
+  const problems = []
+  if (open.length > 0) problems.push(`未闭合：${open.join('、')}`)
+  if (missing.length > 0) problems.push(`缺记录：${missing.join('、')}`)
+  if (problems.length > 0) {
+    return result('C17', FAIL, problems.join('；'), '核心要素必须逐条留处置记录（命中与否都要写，未命中记 not_applicable + 理由），且不得留 pending')
+  }
+  return result('C17', PASS, `9 条核心要素均已闭合`)
+}
+
+// C18 — quick mode must record every unclosed element in ART-49.
+async function checkC18(ctx) {
+  const verifyMode = ctx.verifyMode ?? 'iterative'
+  if (verifyMode !== 'quick') return result('C18', NA, '', '仅 quick 模式要求 ART-49')
+  const markdown = String(ctx.markdown['ART-49'] ?? '')
+  if (markdown.trim() === '') return result('C18', FAIL, 'ART-49 omissions.md 缺失', 'quick 模式必须产出 00-workflow/omissions.md')
+  const records = elementRecords(ctx).filter(entry => !elementIsClosed(entry))
+  const lines = markdown.split('\n')
+  const problems = []
+  for (const entry of records) {
+    const id = elementIdOf(entry)
+    if (id === '') continue
+    const row = lines.find(line => line.includes(id))
+    if (row === undefined) { problems.push(`${id} 未写入 ART-49`); continue }
+    // 一行至少要有 4 个非空单元格：要素 id + reason + impact_if_wrong + suggested_owner。
+    const cells = row.split('|').map(cell => cell.trim()).filter(cell => cell !== '')
+    if (cells.length < 4) problems.push(`${id} 在 ART-49 中缺少 reason / impact_if_wrong / suggested_owner`)
+  }
+  if (problems.length > 0) return result('C18', FAIL, problems.slice(0, 8).join('；'), '在 ART-49 逐条补齐三要素')
+  return result('C18', PASS, `ART-49 已记录 ${records.length} 条未闭合要素`)
+}
+
+/** The risk rule table of final design §9.3, as ordered levels. */
+const RISK_LEVELS = ['INFO', 'LOW', 'MEDIUM', 'HIGH', 'BLOCKER']
+const RULE_LEVEL = {
+  'S01': 'BLOCKER', 'S02': 'BLOCKER', 'S03': 'BLOCKER', 'S06': 'BLOCKER',
+  'S04': 'HIGH', 'S05': 'HIGH', 'S07': 'HIGH', 'S08': 'HIGH', 'S12': 'HIGH', 'S13': 'HIGH',
+  'S09': 'MEDIUM', 'S10': 'MEDIUM', 'S11': 'MEDIUM', 'S15': 'MEDIUM',
+  'S14': 'BLOCKER',
+}
+function levelIndex(level) {
+  const index = RISK_LEVELS.indexOf(String(level ?? '').toUpperCase())
+  return index < 0 ? -1 : index
+}
+
+// C19 — the declared risk level must follow the deterministic rule table.
+async function checkC19(ctx) {
+  const entries = impacts(ctx)
+  if (entries.length === 0) return result('C19', NA, '', '尚未产出 ART-30 触点')
+  const problems = []
+  let checked = 0
+  for (const impact of entries) {
+    const declared = String(impact.risk ?? '').toUpperCase()
+    const declaredIndex = levelIndex(declared)
+    if (declaredIndex < 0) { problems.push(`${impact.id} 的 risk「${impact.risk}」不是合法等级`); continue }
+    checked += 1
+    for (const hit of list(impact.risk_rule_hits)) {
+      const key = String(hit).trim().toUpperCase()
+      const floor = RULE_LEVEL[key]
+      if (floor === undefined) { problems.push(`${impact.id} 的 risk_rule_hits 含未知命中项 ${hit}`); continue }
+      if (declaredIndex < levelIndex(floor)) {
+        problems.push(`${impact.id} 声明 ${declared}，但命中 ${key} 最低应为 ${floor}`)
+      }
+    }
+    if (declared === 'BLOCKER') {
+      const disposition = String(impact.disposition ?? impact.impact_status ?? '').trim().toUpperCase()
+      if (['ACCEPTED', 'RISK_ACCEPTANCE', 'WAIVED'].includes(disposition)) {
+        problems.push(`${impact.id} 为 BLOCKER 却标为已接受：FINAL 下 BLOCKER 只能修复或升级`)
+      }
+    }
+  }
+  if (problems.length > 0) return result('C19', FAIL, problems.slice(0, 8).join('；'), '按风险规则表重新分级；BLOCKER 不得以接受方式放过')
+  return result('C19', PASS, `${checked} 个触点的风险等级与规则表一致`)
+}
+
+// C20 — contract documents must agree with ART-40, and a schema script needs its rollback.
+async function checkC20(ctx) {
+  const design = at(ctx.artifacts['ART-40'], 'technical_design')
+  if (design === undefined) return result('C20', NA, '', '尚未产出 ART-40')
+  const problems = []
+  const contracts = list(design.contracts)
+  const apiSpec = String(ctx.markdown['ART-47'] ?? '')
+  const mqSpec = String(ctx.markdown['ART-48'] ?? '')
+  const isMq = entry => /(mq|topic|listener|producer|consumer|kafka|rocketmq)/iu.test(JSON.stringify(entry))
+  const apiContracts = contracts.filter(entry => !isMq(entry))
+  const mqContracts = contracts.filter(entry => isMq(entry))
+
+  for (const contract of apiContracts) {
+    const name = String(contract.name ?? contract.id ?? '').trim()
+    if (name === '') { problems.push('ART-40 contracts 中存在无名接口条目'); continue }
+    if (apiSpec === '') { problems.push(`声明了接口 ${name} 但缺 ART-47 api-spec.md`); continue }
+    if (!apiSpec.includes(name)) problems.push(`接口 ${name} 未出现在 ART-47`)
+  }
+  if (mqContracts.length > 0 && mqSpec === '') problems.push('声明了 MQ 契约但缺 ART-48 mq-spec.md')
+  for (const contract of mqContracts) {
+    const name = String(contract.name ?? contract.id ?? '').trim()
+    if (name === '' || mqSpec === '') continue
+    if (!mqSpec.includes(name)) problems.push(`topic ${name} 未出现在 ART-48`)
+  }
+  // A schema script must ship with its rollback unless it declares itself irreversible.
+  const hasSchema = ctx.artifacts['ART-45'] !== undefined || (ctx.fileProbe !== undefined && await ctx.fileProbe('04-design/schema/schema.sql'))
+  if (hasSchema) {
+    const hasRollback = ctx.artifacts['ART-45-ROLLBACK'] !== undefined
+      || (ctx.fileProbe !== undefined && await ctx.fileProbe('04-design/schema/rollback.sql'))
+    const declaresIrreversible = /不可回滚|irreversible|NO_ROLLBACK/iu.test(
+      String(at(design, 'migration', 'rollback') ?? '') + ' ' + String(ctx.markdown['ART-46'] ?? ''),
+    )
+    if (!hasRollback && !declaresIrreversible) {
+      problems.push('ART-45 schema.sql 存在但缺 rollback.sql，且未声明「不可回滚 + 人工预案」')
+    }
+  }
+  if (problems.length > 0) return result('C20', FAIL, problems.slice(0, 8).join('；'), '补齐接口/MQ 说明书、回滚脚本，或修正 ART-40 contracts 清单')
+  return result('C20', PASS, `${apiContracts.length} 个接口、${mqContracts.length} 个 MQ 契约与文档一致` + (hasSchema ? '，数据脚本有回滚' : ''))
+}
+
+// C21 (was C17) — the coverage matrix must be recomputable from upstream artifacts.
+function checkC21(ctx) {
   const coverage = ctx.artifacts['ART-43']
-  if (coverage === undefined) return result('C17', NA, '', '尚未产出 ART-43')
+  if (coverage === undefined) return result('C21', NA, '', '尚未产出 ART-43')
   const rows = list(at(coverage, 'design_coverage', 'rows') ?? at(coverage, 'rows'))
-  if (rows.length === 0) return result('C17', FAIL, 'rows[] 为空', '覆盖矩阵至少要有一行')
+  if (rows.length === 0) return result('C21', FAIL, 'rows[] 为空', '覆盖矩阵至少要有一行')
   const impactIds = new Set(impacts(ctx).map(impact => impact.id))
   const ruleIds = new Set(list(at(requirement(ctx), 'requirement', 'rules')).map(rule => rule.id))
   const acIds = new Set(list(at(requirement(ctx), 'requirement', 'acceptance_criteria')).map(ac => ac.id))
@@ -483,12 +706,12 @@ function checkC17(ctx) {
     if (String(row.section ?? '').trim() === '') problems.push(`${refId} 缺 section`)
     else if (documentText !== '' && !documentText.includes(String(row.section))) problems.push(`${refId} 的 section「${row.section}」在 ART-41 中定位不到`)
   }
-  if (problems.length > 0) return result('C17', FAIL, problems.slice(0, 8).join('；'), '修正覆盖矩阵或补 ART-41 章节')
-  return result('C17', PASS, `${rows.length} 行均可复算`)
+  if (problems.length > 0) return result('C21', FAIL, problems.slice(0, 8).join('；'), '修正覆盖矩阵或补 ART-41 章节')
+  return result('C21', PASS, `${rows.length} 行均可复算`)
 }
 
-// C18 — the Markdown twin agrees with its YAML original.
-function checkC18(ctx) {
+// C22 (was C18) — the Markdown twin agrees with its YAML original.
+function checkC22(ctx) {
   const problems = []
   let compared = 0
   const pairs = [
@@ -520,20 +743,20 @@ function checkC18(ctx) {
       else if (mdHash[1] !== computed) problems.push(`${mdId} Source-Hash 与 ${yamlId} 内容哈希不符`)
     }
   }
-  if (compared === 0) return result('C18', NA, '', '尚无成对的 YAML/Markdown 产物')
-  if (problems.length > 0) return result('C18', FAIL, problems.join('；'), '以 YAML 为准重新渲染 Markdown 并更新哈希')
-  return result('C18', PASS, `${compared} 对产物版本、id、内容哈希一致`)
+  if (compared === 0) return result('C22', NA, '', '尚无成对的 YAML/Markdown 产物')
+  if (problems.length > 0) return result('C22', FAIL, problems.join('；'), '以 YAML 为准重新渲染 Markdown 并更新哈希')
+  return result('C22', PASS, `${compared} 对产物版本、id、内容哈希一致`)
 }
 
-// C19 — only ACTIVE, module-applicable documents may be cited.
-function checkC19(ctx) {
+// C23 (was C19) — only ACTIVE, module-applicable documents may be cited.
+function checkC23(ctx) {
   const citations = []
   for (const artifactId of ['ART-20', 'ART-30', 'ART-40']) {
     const value = ctx.artifacts[artifactId]
     const declared = list(at(value, 'cited_documents'))
     for (const citation of declared) citations.push({ artifactId, ...citation })
   }
-  if (citations.length === 0) return result('C19', NA, '', '产物未引用外部文档')
+  if (citations.length === 0) return result('C23', NA, '', '产物未引用外部文档')
   const modules = new Set(ctx.modules)
   const problems = []
   for (const citation of citations) {
@@ -542,19 +765,19 @@ function checkC19(ctx) {
     if (applicable.length === 0) problems.push(`${citation.id ?? citation.doc_id} 未声明 applicable_modules`)
     else if (modules.size > 0 && !applicable.some(module => modules.has(module))) problems.push(`${citation.id ?? citation.doc_id} 与本次模块无交集`)
   }
-  if (problems.length > 0) return result('C19', FAIL, problems.join('；'), '只引用 ACTIVE 且覆盖本次模块的文档')
-  return result('C19', PASS, `${citations.length} 处文档引用均有效`)
+  if (problems.length > 0) return result('C23', FAIL, problems.join('；'), '只引用 ACTIVE 且覆盖本次模块的文档')
+  return result('C23', PASS, `${citations.length} 处文档引用均有效`)
 }
 
-// C20 — a migration without its rollback (or an irreversible DDL without a signature) blocks.
-function checkC20(ctx) {
+// C24 (was C20) — a migration without its rollback (or an irreversible DDL without a signature) blocks.
+function checkC24(ctx) {
   const design = at(ctx.artifacts['ART-40'], 'technical_design')
-  if (design === undefined) return result('C20', NA, '', '尚未产出 ART-40')
+  if (design === undefined) return result('C24', NA, '', '尚未产出 ART-40')
   const migration = design.migration
-  if (migration === undefined) return result('C20', FAIL, '缺 migration 段', '即使不需要迁移也要写明 required=false 与理由')
+  if (migration === undefined) return result('C24', FAIL, '缺 migration 段', '即使不需要迁移也要写明 required=false 与理由')
   if (migration.required !== true) {
-    if (String(migration.reason ?? '').trim() === '') return result('C20', FAIL, 'migration.required=false 但无理由', '写明不做迁移的原因')
-    return result('C20', PASS, '无迁移需求，理由已记录')
+    if (String(migration.reason ?? '').trim() === '') return result('C24', FAIL, 'migration.required=false 但无理由', '写明不做迁移的原因')
+    return result('C24', PASS, '无迁移需求，理由已记录')
   }
   const problems = []
   if (list(migration.steps).length === 0) problems.push('migration.steps 为空')
@@ -569,6 +792,6 @@ function checkC20(ctx) {
       problems.push('含不可逆 DDL 但无人工 risk_acceptance')
     }
   }
-  if (problems.length > 0) return result('C20', FAIL, problems.join('；'), '补齐回滚；不可逆操作需人工签署风险接受')
-  return result('C20', PASS, '迁移有顺序与回滚' + (irreversible ? '，不可逆操作已签署' : ''))
+  if (problems.length > 0) return result('C24', FAIL, problems.join('；'), '补齐回滚；不可逆操作需人工签署风险接受')
+  return result('C24', PASS, '迁移有顺序与回滚' + (irreversible ? '，不可逆操作已签署' : ''))
 }

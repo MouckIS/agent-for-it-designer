@@ -60,29 +60,38 @@ export function buildCommands(deps) {
   return [
     {
       name: 'etp-awf-start',
-      description: '登记 AWF 分析基线与产物目录（基线四项由人提供，插件不自行建立基线）',
-      input: { hint: '<US-ID> --repo <branch@commit> --graph <version@commit> --docs <version> --skills <version> [--us-ref <链接>] [--mode final|draft] [--by <姓名>]' },
+      description: '登记 AWF 分析基线、US 工作树与产物目录（六项基线 + worktree 由人提供，插件不自行建立基线）',
+      input: { hint: '<US-ID> --verify <quick|iterative|final> --repo <branch@commit> --graph <version@commit> --l0l1 <章节#哈希> --docs <version> --skills <version> --channels <R1..R4> --worktree <路径> [--wt-branch <分支>] [--wt-base <commit>] [--us-ref <链接>] [--by <姓名>]' },
       async handler(invocation) {
         const { words, flags } = parseArgs(invocation.rawInput)
         const usId = words[0]
-        if (usId === undefined) return fail('用法：/etp-awf-start <US-ID> --repo <branch@commit> --graph <version@commit> --docs <version> --skills <version>')
+        if (usId === undefined) return fail('用法：/etp-awf-start <US-ID> --verify <quick|iterative|final> --repo <branch@commit> --graph <version@commit> --l0l1 <章节#哈希> --docs <version> --skills <version> --channels <R1..R4> --worktree <路径>')
         const store = await deps.getStore(invocation.agent)
         try {
           const result = await startWorkflow(store, {
             usId,
             usRef: flags['us-ref'],
-            mode: flags.mode === 'draft' ? 'draft' : 'final',
+            verifyMode: flags.verify,
             providedBy: flags.by,
             baseline: {
               repository: labelOf(flags.repo),
               knowledge_graph: labelOf(flags.graph),
+              platform_context: labelOf(flags.l0l1),
               documentation: labelOf(flags.docs),
               skills: labelOf(flags.skills),
+              runtime_channels: labelOf(flags.channels),
+            },
+            worktree: {
+              path: flags.worktree,
+              branch: flags['wt-branch'],
+              base_commit: flags['wt-base'],
+              head_commit: flags['wt-base'],
             },
           })
           return ok([
             `已创建 ${result.dir}`,
-            `基线 ${result.baselineId} | 模式 ${result.mode} | 状态 ${result.state}`,
+            `基线 ${result.baselineId} | 验证模式 ${result.verifyMode} | 状态 ${result.state}`,
+            result.worktree === null ? '工作树：未登记' : `工作树：${result.worktree}`,
             `下一步：${result.next}`,
           ].join('\n'))
         } catch (error) {
@@ -93,7 +102,7 @@ export function buildCommands(deps) {
     {
       name: 'etp-awf-run',
       description: '按状态机推进一轮 AWF：派发阶段子代理并在人工门禁或阻断处停下',
-      input: { hint: '[US-ID] [--max-actions 8] [--dry-run] [--mode draft|final]' },
+      input: { hint: '[US-ID] [--max-actions 8] [--dry-run] [--verify quick|iterative|final]' },
       async handler(invocation) {
         const { words, flags } = parseArgs(invocation.rawInput)
         const store = await deps.getStore(invocation.agent)
@@ -106,7 +115,7 @@ export function buildCommands(deps) {
             {
               maxActions: flags['max-actions'] === undefined ? undefined : Number(flags['max-actions']),
               dryRun: flags['dry-run'] === true,
-              mode: flags.mode,
+              verifyMode: flags.verify,
             },
           )
           return ok(renderDispatchResult(result))

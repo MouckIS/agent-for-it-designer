@@ -1,10 +1,10 @@
 {
   "name": "dsh-awf",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "main": "./index.js",
-  "description": "AWF: a 14-state, gate-controlled technical design workflow for legacy Spring Boot SaaS requirements, following DS-V5.",
+  "description": "AWF: a 17-state technical design workflow for legacy Spring Boot SaaS, with quick/iterative/final verify modes, C01–C24 checks and human gates G1–G3, following Agent技术方案设计-最终版-V1.md.",
   "exports": {
     ".": "./index.js",
     "./cordis.patch.yml": "./cordis.patch.yml",

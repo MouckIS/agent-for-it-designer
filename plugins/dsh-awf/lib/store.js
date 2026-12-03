@@ -162,13 +162,15 @@ export function dumpYaml(value) {
 }
 
 /** The empty workflow manifest a new US starts from (ART-00). */
-export function emptyManifest(usId, mode, baselineId) {
+export function emptyManifest(usId, verifyMode, baselineId) {
   const artifacts = {}
   for (const stage of STAGE_ORDER) artifacts[stage] = { bundle_id: `${stage}-001`, version: 0, status: 'not_started' }
   return {
     id: `${usId}-WF`,
     us_id: usId,
-    mode,
+    // verify_mode 是唯一事实；mode 字段保留给旧读方，两者恒等（final design §4）。
+    verify_mode: verifyMode ?? 'iterative',
+    mode: verifyMode ?? 'iterative',
     portfolio_id: null,
     status: 'CREATED',
     current_stage: null,
@@ -185,12 +187,15 @@ export function emptyManifest(usId, mode, baselineId) {
     human_edits: [],
     blocked_reasons: [],
     transitions: [],
+    // 本版新增：quick 模式未闭合要素的汇总（ART-49 的内容源），与通道等待记录。
+    omissions: [],
+    runtime_evidence: [],
   }
 }
 
 /** Field defaults so a hand-written manifest never crashes a reader. */
-export function normalizeManifest(raw, usId, mode, baselineId) {
-  const base = emptyManifest(usId, mode, baselineId)
+export function normalizeManifest(raw, usId, verifyMode, baselineId) {
+  const base = emptyManifest(usId, verifyMode, baselineId)
   const value = raw !== null && typeof raw === 'object' ? raw : {}
   const merged = { ...base, ...value }
   merged.artifacts = { ...base.artifacts, ...(value.artifacts || {}) }
@@ -201,9 +206,12 @@ export function normalizeManifest(raw, usId, mode, baselineId) {
   for (const gate of ['G1', 'G2', 'G3']) {
     merged.approvals[gate] = { status: 'not_started', ...(merged.approvals[gate] || {}) }
   }
-  for (const key of ['review_rounds', 'stale', 'human_edits', 'blocked_reasons', 'transitions']) {
+  for (const key of ['review_rounds', 'stale', 'human_edits', 'blocked_reasons', 'transitions', 'omissions', 'runtime_evidence']) {
     if (!Array.isArray(merged[key])) merged[key] = []
   }
+  // 手写 manifest 可能只有 mode：补出 verify_mode 并保持两者一致。
+  if (merged.verify_mode === undefined && merged.mode !== undefined) merged.verify_mode = merged.mode
+  if (merged.mode === undefined && merged.verify_mode !== undefined) merged.mode = merged.verify_mode
   return merged
 }
 

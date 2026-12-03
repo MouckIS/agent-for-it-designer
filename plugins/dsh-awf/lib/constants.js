@@ -8,22 +8,33 @@
  * same table — a rule can never drift between the dispatcher and the checker.
  */
 
-/** @typedef {'CREATED'|'BASELINE_CONFIRMED'|'A1_RUNNING'|'A2_RUNNING'|'A3_RUNNING'|'A4_RUNNING'|'A5_RUNNING'|'WAITING_G1'|'WAITING_G2'|'WAITING_G3'|'DESIGN_REVISION'|'WAITING_DEPENDENCY'|'COMPLETED'|'BLOCKED'} WorkflowState */
+/** @typedef {'CREATED'|'BASELINE_CONFIRMED'|'A1_RUNNING'|'A2_RUNNING'|'A3_RUNNING'|'WAITING_G1'|'WAITING_RUNTIME_EVIDENCE'|'WAITING_G2'|'A4_RUNNING'|'A5_RUNNING'|'CONDITIONAL_RESOLUTION'|'DESIGN_REVISION'|'WAITING_DEPENDENCY'|'WAITING_G3'|'COMPLETED_AUTO'|'COMPLETED'|'BLOCKED'} WorkflowState */
 
-/** All fourteen workflow states, in lifecycle order. */
+/**
+ * All seventeen workflow states, in lifecycle order.
+ *
+ * Three states exist only in this revision (final-design §4, §10.1):
+ *   - `WAITING_RUNTIME_EVIDENCE` — a required runtime channel is unavailable;
+ *   - `CONDITIONAL_RESOLUTION`   — A5 returned CONDITIONAL_PASS, conditions must be
+ *                                  closed by a human before G3;
+ *   - `COMPLETED_AUTO`           — a `quick` run finished; NOT a deliverable state.
+ */
 export const STATES = [
   'CREATED',
   'BASELINE_CONFIRMED',
   'A1_RUNNING',
   'A2_RUNNING',
+  'WAITING_G1',
   'A3_RUNNING',
+  'WAITING_RUNTIME_EVIDENCE',
+  'WAITING_G2',
   'A4_RUNNING',
   'A5_RUNNING',
-  'WAITING_G1',
-  'WAITING_G2',
-  'WAITING_G3',
+  'CONDITIONAL_RESOLUTION',
   'DESIGN_REVISION',
   'WAITING_DEPENDENCY',
+  'WAITING_G3',
+  'COMPLETED_AUTO',
   'COMPLETED',
   'BLOCKED',
 ]
@@ -34,11 +45,14 @@ export const STATES = [
  * @type {Record<string, {reason: string, gate?: 'G1'|'G2'|'G3'}>}
  */
 export const STOP_STATES = {
-  CREATED: { reason: '尚未登记人工基线：需要人提供 repository / knowledge_graph / documentation / skills 四项后执行 /etp-awf-start' },
+  CREATED: { reason: '尚未登记人工基线：需要人提供 repository（含 base_commit）/ knowledge_graph / platform_context（AGENTS.md 的 L0/L1）/ documentation / skills / runtime_channels 六项，并在被测代码仓库创建 US 工作树后执行 /etp-awf-start' },
   WAITING_G1: { reason: '等待人工门禁 G1（需求确认）', gate: 'G1' },
+  WAITING_RUNTIME_EVIDENCE: { reason: '必需的运行时通道不可用：按 etp-runtime-evidence 的降级规则处置——无 BLOCKER 命中可打 needs_runtime_confirm 后重跑 A3；有 BLOCKER 命中须补齐通道或数据' },
   WAITING_G2: { reason: '等待人工门禁 G2（影响分析确认）', gate: 'G2' },
+  CONDITIONAL_RESOLUTION: { reason: 'A5 结论为 CONDITIONAL_PASS：条件写入 conditions[]（status=open），由人逐条关闭后执行 /etp-awf-review 重跑 A5。插件不自行关闭条件、不直接进 G3' },
   WAITING_G3: { reason: '等待人工门禁 G3（设计确认）', gate: 'G3' },
-  WAITING_DEPENDENCY: { reason: '等待依赖 US 完成（批次模式）' },
+  WAITING_DEPENDENCY: { reason: '等待依赖 US 完成或冲突串行解除（批次模式）' },
+  COMPLETED_AUTO: { reason: 'quick 模式已跑完：产物全部为 DRAFT 且未经评审，不得作为开发交接依据。需可交付结果时改用 verify_mode=iterative 或 final 补审' },
   COMPLETED: { reason: '本 US 设计已完成并冻结' },
   BLOCKED: { reason: '已 BLOCKED：见 blocked_reasons 与 /etp-awf-status' },
 }
@@ -111,7 +125,7 @@ export const STAGES = {
     agent: 'etp-impact-analyst',
     skills: ['etp-code-graph-query', 'etp-project-checklist', 'etp-legacy-saas-analysis'],
     refs: ['artifact-protocol.md', 'context-assembly.md', 'gates-and-checks.md'],
-    checks: ['C03', 'C04', 'C15'],
+    checks: ['C03', 'C04', 'C19'],
     inputs: ['02-requirement/requirement-package.yaml', '00-workflow/analysis-baseline.yaml'],
     outputs: ['03-impact/impact-package.yaml', '03-impact/impact-analysis.md', '03-impact/evidence-manifest.yaml'],
     mission: [
@@ -132,7 +146,7 @@ export const STAGES = {
     agent: 'etp-technical-designer',
     skills: ['etp-design-doc-writing', 'etp-project-checklist', 'etp-legacy-saas-analysis'],
     refs: ['artifact-protocol.md', 'context-assembly.md', 'gates-and-checks.md'],
-    checks: ['C05', 'C06', 'C07', 'C10', 'C17', 'C20'],
+    checks: ['C05', 'C06', 'C07', 'C11', 'C15', 'C20'],
     inputs: ['03-impact/impact-package.yaml', '02-requirement/requirement-package.yaml'],
     outputs: ['04-design/technical-design-package.yaml', '04-design/technical-design.md', '04-design/adrs/', '04-design/design-coverage.yaml', '04-design/expected-file-changes.yaml'],
     mission: [
@@ -154,7 +168,7 @@ export const STAGES = {
     agent: 'etp-design-reviewer',
     skills: ['etp-design-review', 'etp-project-checklist', 'etp-code-graph-query'],
     refs: ['artifact-protocol.md', 'context-assembly.md', 'gates-and-checks.md'],
-    checks: ['C08', 'C09', 'C12', 'C15', 'C16'],
+    checks: ['C08', 'C09', 'C12', 'C15', 'C16', 'C17', 'C18'],
     inputs: ['01-source/…', '02-requirement/…', '03-impact/…', '04-design/…'],
     outputs: ['05-review/review-report.yaml', '05-review/review-report.md', '05-review/revision-instructions.yaml'],
     mission: [
@@ -171,13 +185,50 @@ export const STAGES = {
 /** Ordered stage ids. */
 export const STAGE_ORDER = ['A1', 'A2', 'A3', 'A4', 'A5']
 
-/** The state a stage leaves behind when its verification passes. */
+/**
+ * The state a stage leaves behind when its verification passes, per verify mode.
+ *
+ * `quick` never enters a human gate (final-design §4.2): A2→A3, A3→A4, and an A5
+ * PASS lands on `COMPLETED_AUTO`, which is explicitly *not* a deliverable state.
+ */
 export const STAGE_DONE_STATE = {
-  A1: 'WAITING_G1',
+  A1: 'A2_RUNNING',
   A2: 'WAITING_G1',
   A3: 'WAITING_G2',
   A4: 'WAITING_G3',
   A5: 'WAITING_G3',
+}
+
+/** Same table, but for `verify_mode: quick` — no gate is entered. */
+export const STAGE_DONE_STATE_QUICK = {
+  A1: 'A2_RUNNING',
+  A2: 'A3_RUNNING',
+  A3: 'A4_RUNNING',
+  A4: 'A5_RUNNING',
+  A5: 'COMPLETED_AUTO',
+}
+
+/**
+ * Resolve the state after a stage passes, honouring `verify_mode`.
+ * @param {string} stage
+ * @param {'quick'|'iterative'|'final'} verifyMode
+ */
+export function doneStateFor(stage, verifyMode) {
+  const table = verifyMode === 'quick' ? STAGE_DONE_STATE_QUICK : STAGE_DONE_STATE
+  const next = table[stage]
+  if (next === undefined) throw new Error(`unknown stage ${stage}`)
+  return next
+}
+
+/** The three verify modes. `draft`/`final` are gone; `draft` maps to `quick`. */
+export const VERIFY_MODES = ['quick', 'iterative', 'final']
+
+/** Normalize a legacy `mode` value into a verify mode. */
+export function normalizeVerifyMode(raw) {
+  if (typeof raw !== 'string') return undefined
+  const value = raw.trim().toLowerCase()
+  if (value === 'draft') return 'quick'
+  return VERIFY_MODES.includes(value) ? value : undefined
 }
 
 /**
@@ -189,10 +240,10 @@ export const STAGE_DONE_STATE = {
 export const TRANSITIONS = [
   { id: 'T01', from: 'CREATED', to: 'BASELINE_CONFIRMED', note: '/etp-awf-start 登记四项基线后进入' },
   { id: 'T02', from: 'BASELINE_CONFIRMED', to: 'A1_RUNNING', note: 'A1 派发' },
-  { id: 'T03', from: 'A1_RUNNING', to: 'WAITING_G1', note: 'A1 校验通过' },
-  { id: 'T04', from: 'WAITING_G1', to: 'A2_RUNNING', note: 'G1 APPROVED' },
-  { id: 'T05', from: 'A2_RUNNING', to: 'WAITING_G1', note: 'A2 校验通过（同门禁复审）' },
-  { id: 'T06', from: 'WAITING_G1', to: 'A3_RUNNING', note: 'G1 APPROVED 后继续' },
+  { id: 'T03', from: 'A1_RUNNING', to: 'A2_RUNNING', note: 'A1 校验通过（A1 只产出后端范围，门禁在 A2 之后）' },
+  { id: 'T04', from: 'A2_RUNNING', to: 'WAITING_G1', note: 'A2 校验通过，停 G1' },
+  { id: 'T05', from: 'WAITING_G1', to: 'A2_RUNNING', note: 'G1 REJECTED 退回 A2 重做' },
+  { id: 'T06', from: 'WAITING_G1', to: 'A3_RUNNING', note: 'G1 APPROVED 后进入 A3' },
   { id: 'T07', from: 'A3_RUNNING', to: 'WAITING_G2', note: 'A3 校验通过' },
   { id: 'T08', from: 'WAITING_G2', to: 'A4_RUNNING', note: 'G2 APPROVED' },
   { id: 'T09', from: 'A4_RUNNING', to: 'WAITING_G3', note: 'A4 校验通过' },
@@ -214,6 +265,17 @@ export const TRANSITIONS = [
   { id: 'T25', from: 'WAITING_DEPENDENCY', to: 'BASELINE_CONFIRMED', note: '依赖 US 完成' },
   { id: 'T26', from: 'COMPLETED', to: 'DESIGN_REVISION', note: '冻结后变更需新版本回流' },
   { id: 'T27', from: 'BASELINE_CONFIRMED', to: 'WAITING_G1', note: 'A1 产物已存在且校验通过时跳过派发' },
+
+  // ── 本版新增（final-design §10.2）──
+  { id: 'T28', from: 'A3_RUNNING', to: 'WAITING_RUNTIME_EVIDENCE', note: '必需运行时通道不可用' },
+  { id: 'T29', from: 'WAITING_RUNTIME_EVIDENCE', to: 'A3_RUNNING', note: '通道恢复，或超 SLA 且无 BLOCKER 打 needs_runtime_confirm 继续' },
+  { id: 'T30', from: 'WAITING_RUNTIME_EVIDENCE', to: 'BLOCKED', note: '超 SLA 且命中 BLOCKER' },
+  { id: 'T31', from: 'A5_RUNNING', to: 'CONDITIONAL_RESOLUTION', note: 'A5 结论为 CONDITIONAL_PASS' },
+  { id: 'T32', from: 'CONDITIONAL_RESOLUTION', to: 'WAITING_G3', note: '全部 conditions 关闭且 C08 复跑通过' },
+  { id: 'T33', from: 'A5_RUNNING', to: 'COMPLETED_AUTO', note: 'quick 模式下 A5 PASS' },
+  { id: 'T34', from: 'COMPLETED_AUTO', to: 'WAITING_G1', note: 'verify_mode 显式升级为 iterative/final 后，从 G1 起补审' },
+  { id: 'T35', from: 'A2_RUNNING', to: 'A3_RUNNING', note: 'quick 模式下 A2 通过，不停 G1' },
+  { id: 'T36', from: 'A3_RUNNING', to: 'A4_RUNNING', note: 'quick 模式下 A3 通过，不停 G2' },
 ]
 
 /** Artifact registry: id → {dir, file, kind, label}. `yaml` artifacts carry the machine truth. */
@@ -236,6 +298,11 @@ export const ARTIFACTS = {
   'ART-42': { dir: '04-design', file: 'adrs', kind: 'directory', label: '架构决策记录' },
   'ART-43': { dir: '04-design', file: 'design-coverage.yaml', kind: 'yaml', label: '设计覆盖矩阵' },
   'ART-44': { dir: '04-design', file: 'expected-file-changes.yaml', kind: 'yaml', label: '预期文件变更' },
+  'ART-45': { dir: '04-design', file: 'schema/schema.sql', kind: 'sql', label: '数据变更脚本（可执行）' },
+  'ART-46': { dir: '04-design', file: 'data-design.md', kind: 'markdown', label: '数据设计说明' },
+  'ART-47': { dir: '04-design', file: 'contracts/api-spec.md', kind: 'markdown', label: '接口说明书' },
+  'ART-48': { dir: '04-design', file: 'contracts/mq-spec.md', kind: 'markdown', label: 'MQ 说明书' },
+  'ART-49': { dir: '00-workflow', file: 'omissions.md', kind: 'markdown', label: '未闭合要素清单（quick 必产）' },
   'ART-50': { dir: '05-review', file: 'review-report.yaml', kind: 'yaml', label: '评审报告' },
   'ART-51': { dir: '05-review', file: 'review-report.md', kind: 'markdown', label: '评审说明' },
   'ART-52': { dir: '05-review', file: 'revision-instructions.yaml', kind: 'yaml', label: '修订指令' },
@@ -250,12 +317,21 @@ export const STAGE_ARTIFACTS = {
   A5: ['ART-50', 'ART-51'],
 }
 
-/** Optional artifacts a stage may add when the situation requires them. */
+/**
+ * Optional artifacts a stage may add when the situation requires them.
+ * ART-45/46 are required whenever the design touches tables; ART-47/48 whenever
+ * it touches a contract surface. The stage mission states the trigger; the
+ * registry only records where they live.
+ */
 export const STAGE_OPTIONAL_ARTIFACTS = {
+  A0: ['ART-49'],
   A2: ['ART-22'],
-  A4: ['ART-42'],
+  A4: ['ART-42', 'ART-45', 'ART-46', 'ART-47', 'ART-48'],
   A5: ['ART-52'],
 }
+
+/** Artifacts that exist without a YAML twin (final-design §9.1): SQL/markdown are the truth. */
+export const NO_YAML_TWIN = ['ART-45', 'ART-46', 'ART-47', 'ART-48', 'ART-49']
 
 /**
  * The C rules. `strength` is DS-V5 §4.2: A = the plugin decides, B = it flags and
@@ -266,7 +342,7 @@ export const CHECKS = [
   { id: 'C01', title: '每条规则都有非 unknown 来源，验收标准覆盖规则', strength: 'A', stage: 'A2', gate: ['G1'], blocking: true },
   { id: 'C02', title: '不存在 inferred + confirmation_required + confirmed 的规则', strength: 'A', stage: 'A2', gate: ['G1'], blocking: true },
   { id: 'C03', title: 'mandatory 触点至少指向一条存在的 A2 规则或验收标准', strength: 'A', stage: 'A3', gate: ['G2'], blocking: true },
-  { id: 'C04', title: '存在 BLOCKER/HIGH 时 G2 已完成（draft 除外）', strength: 'A', stage: 'A3', gate: ['G3'], blocking: true },
+  { id: 'C04', title: '存在 BLOCKER/HIGH 时对应门禁已完成；quick 下须记 AUTO_SKIPPED 并写入 ART-49', strength: 'A', stage: 'A3', gate: ['G3'], blocking: true },
   { id: 'C05', title: '每个 mandatory 触点被某个 DESIGN 的 impact_refs 覆盖', strength: 'A', stage: 'A4', gate: ['G3'], blocking: true },
   { id: 'C06', title: '每个 DESIGN 至少被一个 ADR 覆盖，迁移必须有 ADR', strength: 'A', stage: 'A4', gate: ['G3'], blocking: true },
   { id: 'C07', title: '契约类触点必须声明兼容策略并覆盖 contracts', strength: 'A', stage: 'A4', gate: ['G3'], blocking: true },
@@ -274,15 +350,22 @@ export const CHECKS = [
   { id: 'C09', title: '所有 *_ref 与当前上游版本一致（纯文字修改可豁免）', strength: 'B', stage: null, gate: ['G2', 'G3'], blocking: true },
   { id: 'C10', title: '关键人工修改后对应门禁已重新确认', strength: 'B', stage: null, gate: ['G3'], blocking: true },
   { id: 'C11', title: 'DESIGN 引用可回溯；每个 file_change 同时挂 DESIGN 与 IMPACT', strength: 'A', stage: 'A4', gate: ['G3'], blocking: true },
-  { id: 'C12', title: '所有产物 baseline_id 一致，final 下基线有效且无 STALE', strength: 'A', stage: null, gate: ['G1', 'G2', 'G3'], blocking: true },
+  { id: 'C12', title: '产物 baseline_id 一致；工作树 HEAD == base_commit；L0/L1 与能力目录哈希一致；无 STALE', strength: 'A', stage: null, gate: ['G1', 'G2', 'G3'], blocking: true },
   { id: 'C13', title: '内容块都有 scope，排除项有理由，图片独有信息单独成块', strength: 'A', stage: 'A1', gate: ['G1'], blocking: true },
   { id: 'C14', title: '来源含 url/fetched_at/content_hash，assets 真实且识读卡完整', strength: 'A', stage: 'A1', gate: ['G1'], blocking: true },
-  { id: 'C15', title: '当前阶段适用检查项都有结论，not_applicable 有理由', strength: 'B', stage: null, gate: ['G1', 'G2', 'G3'], blocking: true },
+  { id: 'C15', title: '适用检查项（S/D/I）都有结论，not_applicable 有理由；检索预算已写入产物', strength: 'B', stage: null, gate: ['G1', 'G2', 'G3'], blocking: true },
   { id: 'C16', title: '批次模式触点重叠的 US 已在 ART-04 登记依赖或冲突', strength: 'A', stage: 'A5', gate: ['G3'], blocking: true },
-  { id: 'C17', title: '设计覆盖矩阵每行可复算（上游存在、design 存在、section 可定位）', strength: 'A', stage: 'A4', gate: ['G3'], blocking: true },
-  { id: 'C18', title: '双产物一致：version 相等、source_hash 等于内容哈希、artifact.id 相等', strength: 'A', stage: null, gate: ['G1', 'G2', 'G3'], blocking: true },
-  { id: 'C19', title: '引用文档 status=ACTIVE 且 applicable_modules 与本 US 模块有交集', strength: 'A', stage: null, gate: ['G2', 'G3'], blocking: true },
-  { id: 'C20', title: '迁移与回滚成对，不可逆 DDL 需人工 risk_acceptance', strength: 'B', stage: 'A4', gate: ['G3'], blocking: true },
+  // ── 本版新增的四条（final-design §9.4）──
+  { id: 'C17', title: '核心要素 CE-01…CE-09 在 iterative/final 下全部闭合（有处置记录且非 pending）', strength: 'A', stage: 'A5', gate: ['G1', 'G2', 'G3'], blocking: true },
+  { id: 'C18', title: 'quick 下 ART-49 存在，且每条未闭合的 CE/AE 都有 reason/impact_if_wrong/suggested_owner', strength: 'A', stage: 'A5', gate: ['G3'], blocking: true },
+  { id: 'C19', title: 'risk 等级与风险规则表一致；risk_rule_hits 非空时等级不低于命中项；BLOCKER 不得被接受', strength: 'A', stage: 'A3', gate: ['G2', 'G3'], blocking: true },
+  { id: 'C20', title: 'ART-47/48 的接口/topic 清单与 ART-40 contracts 一致；ART-45 存在时必须有 rollback', strength: 'A', stage: 'A4', gate: ['G3'], blocking: true },
+
+  // ── 原 C17–C20 的规则，让号重编为 C21–C24（语义不变，实现复用）──
+  { id: 'C21', title: '设计覆盖矩阵每行可复算（上游存在、design 存在、section 可定位）', strength: 'A', stage: 'A4', gate: ['G3'], blocking: true },
+  { id: 'C22', title: '双产物一致：version 相等、source_hash 等于内容哈希、artifact.id 相等', strength: 'A', stage: null, gate: ['G1', 'G2', 'G3'], blocking: true },
+  { id: 'C23', title: '引用文档 status=ACTIVE 且 applicable_modules 与本 US 模块有交集', strength: 'A', stage: null, gate: ['G2', 'G3'], blocking: true },
+  { id: 'C24', title: '迁移与回滚成对，不可逆 DDL 需人工 risk_acceptance', strength: 'B', stage: 'A4', gate: ['G3'], blocking: true },
 ]
 
 /** Every C-rule id, in table order. */
@@ -299,7 +382,7 @@ export const GATES = {
     name: '需求确认',
     state: 'WAITING_G1',
     artifacts: ['ART-11', 'ART-20', 'ART-22'],
-    checks: ['C01', 'C02', 'C12', 'C13', 'C14', 'C15', 'C18'],
+    checks: ['C01', 'C02', 'C12', 'C13', 'C14', 'C15', 'C22'],
     items: [
       '需求来源可追溯：source 五项齐全（platform/url/fetched_at/platform_updated_at/content_hash）',
       '后端范围已明确，被排除内容都有理由',
@@ -318,7 +401,7 @@ export const GATES = {
     name: '影响分析确认',
     state: 'WAITING_G2',
     artifacts: ['ART-30', 'ART-31', 'ART-32'],
-    checks: ['C03', 'C12', 'C15', 'C18', 'C19'],
+    checks: ['C03', 'C12', 'C15', 'C19', 'C22', 'C23'],
     items: [
       'mandatory 触点都能指向需求规则或验收标准',
       '每个触点都有证据，证据类型合规（heuristic / needs_runtime_confirm 未单独支撑 mandatory）',
@@ -331,7 +414,7 @@ export const GATES = {
     name: '设计确认',
     state: 'WAITING_G3',
     artifacts: ['ART-40', 'ART-42', 'ART-43', 'ART-44', 'ART-51'],
-    checks: ['C05', 'C06', 'C07', 'C08', 'C09', 'C11', 'C12', 'C15', 'C17', 'C18', 'C20'],
+    checks: ['C05', 'C06', 'C07', 'C08', 'C09', 'C11', 'C12', 'C15', 'C17', 'C20', 'C21', 'C22', 'C24'],
     items: [
       '每个 mandatory 触点都被设计覆盖',
       '每个设计都有 ADR 支撑，迁移存在 ADR',

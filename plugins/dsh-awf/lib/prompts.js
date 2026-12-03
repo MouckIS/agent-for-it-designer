@@ -72,7 +72,7 @@ function briefChecks(stageId) {
  * @param {string} stageId `A1`…`A5`
  * @param {object} options
  * @param {string} options.usId
- * @param {string} options.mode `draft`|`final`|`batch`
+ * @param {string} options.mode verify mode: `quick`|`iterative`|`final`
  * @param {string} options.usRef human-supplied US identifier or link
  * @param {string} options.workdir `docs/awf/<US-ID>`
  * @param {object} [options.baseline]
@@ -89,7 +89,12 @@ export function buildStagePrompt(stageId, options) {
   lines.push('')
   lines.push('## 本次任务')
   lines.push(`- US：${options.usId}`)
-  lines.push(`- 模式：${options.mode}${options.mode === 'draft' ? '（draft 可跳过门禁，但产物不得作为开发交接依据）' : ''}`)
+  const modeNote = {
+    quick: '（quick：不停人工门禁，产物全部 DRAFT，**不得作为开发交接依据**；未闭合要素逐条写入 ART-49）',
+    iterative: '（iterative：只审核心要素 CE-01…CE-09；非核心要素可 deferred[]，由 G3 一次性确认）',
+    final: '（final：全部阻断项与全部模糊要素 AE-01…AE-09 都必须逐条裁决，不允许 deferred）',
+  }[options.mode] ?? ''
+  lines.push(`- 验证模式：${options.mode}${modeNote}`)
   lines.push(`- 工作目录：${options.workdir}（只允许在此目录下的 ${stage.dir}/ 内写入）`)
   lines.push(`- 基线：`)
   lines.push(briefBaseline(options.baseline))
@@ -191,8 +196,8 @@ function boundaryFor(stageId) {
 function nextStateHint(stageId) {
   switch (stageId) {
     case 'A1': return '存在未处理的后端范围缺口则 BLOCKED，否则 WAITING_G1'
-    case 'A2': return 'final 为 WAITING_G1，draft 为 A3_RUNNING；上报了 scope_errors 则回 A1_RUNNING'
-    case 'A3': return 'final 为 WAITING_G2，draft 为 A4_RUNNING'
+    case 'A2': return 'iterative/final 为 WAITING_G1，quick 为 A3_RUNNING；上报了 scope_errors 则回 A1_RUNNING；核心要素未闭合（C17）则不通过'
+    case 'A3': return 'iterative/final 为 WAITING_G2，quick 为 A4_RUNNING；必需运行时通道不可用则 WAITING_RUNTIME_EVIDENCE（命中 BLOCKER 时 BLOCKED）；风险等级与规则表不一致（C19）则不通过'
     case 'A4': return 'A5_RUNNING'
     case 'A5': return 'PASS/CONDITIONAL_PASS 且条件已关 → WAITING_G3；FAIL 且轮次 ≤2 → DESIGN_REVISION；轮次用尽 → BLOCKED'
     default: return '保持当前状态'
@@ -206,7 +211,7 @@ export function buildPreflightPrompt(options) {
     '',
     '## 要做的事（按顺序）',
     '1. 用 Bash 执行 `pwd` 与 `git rev-parse --show-toplevel` 求仓库根，二者不一致时以 git 根为准。',
-    `2. 读 \`${options.workdir}/00-workflow/workflow-manifest.yaml\`，取 status / mode / current_stage / review_rounds / approvals / stale / blocked_reasons。/etp-awf-run 的状态判定只以 status 为唯一事实来源。`,
+    `2. 读 \`${options.workdir}/00-workflow/workflow-manifest.yaml\`，取 status / verify_mode / current_stage / review_rounds / approvals / stale / blocked_reasons / omissions。/etp-awf-run 的状态判定只以 status 为唯一事实来源。`,
     `3. 读 \`${options.workdir}/00-workflow/artifact-manifest.yaml\`，列出已登记产物与版本。`,
     `4. 读 \`${options.workdir}/00-workflow/analysis-baseline.yaml\`，压成基线四项（repository / knowledge_graph / documentation / skills）。`,
     '5. 检查六个目录（00-workflow / 01-source / 02-requirement / 03-impact / 04-design / 05-review）是否存在；目录或 manifest 缺失时 state 记为 CREATED 并在 stop.reason 写明原因。',

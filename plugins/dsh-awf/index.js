@@ -1,5 +1,8 @@
 /**
- * dsh-awf — 把 DS-V5 的技术方案设计工作流做成 DeepSeek Harness 能力。
+ * dsh-awf — 把 AWF 技术方案设计工作流做成 DeepSeek Harness 能力。
+ *
+ * 规则语义的唯一事实源是 `.claude/skills/etp-awf-workflow/references/`（设计依据：
+ * `Agent技术方案设计-最终版-V1.md`）；`plugins/dsh-awf/skills/` 是它的同步副本。
  *
  * 三件事必须同时成立，插件才有意义：
  *
@@ -93,7 +96,7 @@ function registerPrompt(ctx) {
     'The user has the AWF plugin: a state-machine-driven technical design workflow for legacy Spring Boot SaaS requirements, kept under `docs/awf/<US-ID>/`.',
     'Its state lives in `docs/awf/<US-ID>/00-workflow/` — `workflow-manifest.yaml` is the only source of truth for the workflow state; `analysis-baseline.yaml` holds the human-provided baseline; `artifact-manifest.yaml` holds each artifact hash; `workflow-report.md` is the audit log.',
     'Five stages run in order, each writing exactly one directory: ' + stageLines.join('；') + '.',
-    'When the user asks to start, advance, inspect or gate this workflow, use the `/etp-awf-*` commands or the `awf_*` tools instead of writing these files by hand: the plugin computes the C01–C20 rules (' + checkTable().length + ' rules), refuses approvals with failing blocking items, and never fabricates a baseline.',
+    'When the user asks to start, advance, inspect or gate this workflow, use the `/etp-awf-*` commands or the `awf_*` tools instead of writing these files by hand: the plugin computes the C01–C24 rules (' + checkTable().length + ' rules) over a 17-state machine, refuses approvals with failing blocking items, never fabricates a baseline, and treats `quick` mode as explicitly *unreviewed* (its artifacts are DRAFT and not deliverable).',
     'The human gate decisions G1 (requirements), G2 (impact) and G3 (design) belong to the user alone. Record one only after the user answers with a real name; never infer approval from silence.',
     'When the baseline or the code has changed, prefer `/etp-awf-rerun <class>` over a full rerun: it marks downstream artifacts STALE and resets only the affected gates.',
   ].join(' ')

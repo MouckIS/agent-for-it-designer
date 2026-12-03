@@ -54,19 +54,24 @@ export function buildTools(deps) {
     {
       name: 'awf_start',
       description:
-        '登记一个 US 的 AWF 分析基线与产物目录（等价 /etp-awf-start）。基线四项必须由人提供：repository、knowledge_graph、documentation、skills；缺少任一项会被拒绝——插件不会用当前 HEAD 猜一个基线。',
+        '登记一个 US 的 AWF 分析基线、US 工作树与产物目录（等价 /etp-awf-start）。六项基线必须由人提供：repository（含 base_commit）、knowledge_graph、platform_context（AGENTS.md 的 L0/L1）、documentation、skills、runtime_channels；另需 worktree（每个 US 一棵独立工作树）。缺任一项会被拒绝——插件不会用当前 HEAD 猜基线，也不会替你补 L0/L1 章节。',
       parameters: {
         type: 'object',
         additionalProperties: false,
-        required: ['us_id', 'repository', 'knowledge_graph', 'documentation', 'skills'],
+        required: ['us_id', 'verify_mode', 'repository', 'knowledge_graph', 'platform_context', 'documentation', 'skills', 'runtime_channels', 'worktree_path'],
         properties: {
           us_id: { type: 'string', description: 'US 标识，格式 US-YYYY-NNN' },
           us_ref: { type: 'string', description: 'US 平台链接或本地文件路径，透传给 A1 需求获取' },
-          mode: { type: 'string', enum: ['final', 'draft'], description: 'final（默认，可交付）或 draft（内部推演，不得作为交付依据）' },
-          repository: { type: 'string', description: '仓库身份，例如 legacy-saas/10.x@8f3a9c2；由人指定，不用当前 HEAD' },
+          verify_mode: { type: 'string', enum: ['quick', 'iterative', 'final'], description: 'quick=不停门禁且产物禁交付；iterative=只审核心要素（默认）；final=审全部模糊要素' },
+          repository: { type: 'string', description: '仓库身份，例如 fincloud-etp/release/10.x@8f3a9c2；由人指定，不用当前 HEAD' },
           knowledge_graph: { type: 'string', description: '知识图谱版本与 commit；不可用时写 unavailable' },
+          platform_context: { type: 'string', description: 'AGENTS.md 的 L0/L1 章节标识与内容哈希；缺失则该 US 不得开始 A1' },
           documentation: { type: 'string', description: '规范文档版本；没有写 none' },
           skills: { type: 'string', description: '技能与检查项版本标识' },
+          runtime_channels: { type: 'string', description: '运行时证据通道可用性，例如 "R1_dbx=on,R2_debugger=on,R3_platform=off,R4_observability=off"' },
+          worktree_path: { type: 'string', description: '本 US 的代码工作树绝对路径（git worktree add 创建）；head_commit 必须等于 base_commit' },
+          worktree_branch: { type: 'string', description: '工作树分支，默认 awf/<US-ID>' },
+          worktree_base_commit: { type: 'string', description: '工作树起点 commit；缺省时从 repository 的 @ 后缀解析' },
           provided_by: { type: 'string', description: '基线提供人的真实姓名' },
         },
       },
@@ -92,16 +97,25 @@ export function buildTools(deps) {
       async execute(args, exec) {
         const store = await deps.getStore(exec.agent)
         try {
+          const repo = parseLabel(args.repository)
           const result = await startWorkflow(store, {
             usId: args.us_id,
             usRef: args.us_ref,
-            mode: args.mode,
+            verifyMode: args.verify_mode,
             providedBy: args.provided_by,
             baseline: {
-              repository: parseLabel(args.repository),
+              repository: repo,
               knowledge_graph: parseLabel(args.knowledge_graph),
+              platform_context: parseLabel(args.platform_context),
               documentation: parseLabel(args.documentation),
               skills: parseLabel(args.skills),
+              runtime_channels: parseLabel(args.runtime_channels),
+            },
+            worktree: {
+              path: args.worktree_path,
+              branch: args.worktree_branch,
+              base_commit: args.worktree_base_commit,
+              head_commit: args.worktree_base_commit,
             },
           })
           return { ok: true, usId: result.usId, state: result.state, dir: result.dir, next: result.next }
@@ -122,7 +136,7 @@ export function buildTools(deps) {
         properties: {
           us_id: { type: 'string', description: 'US 标识' },
           us_ref: { type: 'string', description: 'US 来源（仅 A1 需要）：平台链接或本地文件路径' },
-          mode: { type: 'string', enum: ['draft', 'final'], description: '本轮运行模式，默认取 manifest 的记录' },
+          verify_mode: { type: 'string', enum: ['quick', 'iterative', 'final'], description: '本轮验证模式，默认取 manifest 的 verify_mode；只允许升级（quick→iterative→final）' },
           max_actions: { type: 'integer', description: '本轮最多推进几个阶段动作，默认 8，上限 20' },
           dry_run: { type: 'boolean', description: '只做 Preflight 并返回，不派发子代理' },
         },
@@ -157,7 +171,7 @@ export function buildTools(deps) {
             deps.dispatch(store, exec.agent, args.us_id, exec.signal),
             {
               usRef: args.us_ref,
-              mode: args.mode,
+              verifyMode: args.verify_mode,
               maxActions: args.max_actions,
               dryRun: args.dry_run === true,
             },

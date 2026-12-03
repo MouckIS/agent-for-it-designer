@@ -21,6 +21,11 @@ const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 export const SKILLS_DIR = join(PACKAGE_ROOT, 'skills')
 
 /** 本插件拥有的技能，按依赖顺序排列。 */
+/**
+ * Every skill shipped under `skills/` that must be registered into `ctx.skills`.
+ * Kept in lock-step with `.claude/skills/` — the copies are refreshed wholesale,
+ * so this list is the only place the registry can drift.
+ */
 export const SKILL_NAMES = [
   'etp-awf-workflow',
   'etp-requirement-fetch',
@@ -29,6 +34,10 @@ export const SKILL_NAMES = [
   'etp-code-graph-query',
   'etp-project-checklist',
   'etp-design-review',
+  'etp-platform-capability',
+  'etp-runtime-evidence',
+  'etp-data-schema-design',
+  'etp-api-mq-design',
 ]
 
 const SKILL_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
