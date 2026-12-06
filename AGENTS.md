@@ -3,6 +3,7 @@
 本仓库是「财经云 ETP 关联交易」技术方案设计工作流（AWF）的**资产仓库**：`.claude/` 下存放工作流脚本、子代理、技能与命令，`docs/` 下按 US 存放分析产物。
 
 - 入口约定：`CLAUDE.md`
+- **配置根：`.claude/awf-config.yaml`** —— 模板、知识、规范、检查项、运行时模板的路径与默认值都登记在这里；新增或修改文件位置只改它
 - 可执行编排：`.claude/workflows/awf.js`（单 US，`{name:"awf"}`）、`.claude/workflows/awf-batch.js`（多 US 批次调度，`{name:"awf-batch"}`）
 - 流程规则：`.claude/skills/etp-awf-workflow/references/orchestration-rules.md`
 - 子代理：`.claude/agents/`（etp-awf-controller / etp-requirement-collector / etp-requirement-analyst / etp-impact-analyst / etp-technical-designer / etp-design-reviewer）

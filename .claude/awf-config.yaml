@@ -1,0 +1,275 @@
+# AWF 配置根（唯一的路径与默认值事实源）
+#
+# 设计依据：`Agent技术方案设计-最终版-V1.md` §2.2（路径表）与 §2.5（默认值表）。
+# 谁读：`etp-awf-controller`（装配与校验）、`/etp-awf-*` 命令、五个阶段子代理、测试。
+#
+# 规则：
+#   1. 本文件是路径与默认值的**唯一**登记处。其它位置（脚本、prompt、文档正文）
+#      只能引用键名，不得复制路径字符串——复制即产生第二个事实源。
+#   2. 本文件缺失或解析失败不是"降级"，是缺陷：controller 在第 1、2 步校验时判 fail。
+#      代码内建默认值只在本文件缺键时生效（逐键回落，不是整体回落）。
+#   3. 新增一个可配置项 = 加一行；新增一个配置文件 = 加一行键。
+#      本文件不做逻辑判断，只是数据。
+
+kind: awf-config
+version: 1
+owner: AWF 维护者
+updated_at: 2026-12-06
+spec: Agent技术方案设计-最终版-V1.md §2.2 / §2.5
+
+# ── 1. 路径 ──────────────────────────────────────────────────────────────────
+#
+# 每一项：path（相对仓库根）+ 装载什么 + 缺失时的行为。
+# `missing` 取值含义（与设计文档 §2.2 右列一一对应）：
+#   block-creating   —— 停在工作流创建阶段，不得开始 A1
+#   block-stage      —— 该阶段不可执行，置 BLOCKED
+#   block-artifact   —— 该产物不得产出，置 BLOCKED
+#   evidence-gap     —— 结论降级，记 evidence_gap / needs_runtime_confirm 继续
+#   fallback-skeleton—— 用内建最小骨架，并在 ART-03 记 template_missing
+#   check-fail       —— 对应检查项判 fail（C15）
+#   ignore           —— 单 US 模式不需要，缺失无影响
+
+paths:
+  knowledge.l0:
+    path: AGENTS.md#第1章
+    stores: 财经云平台知识（L0）
+    readers: [all]
+    missing: block-creating
+
+  knowledge.l1:
+    path: AGENTS.md#第2章
+    stores: ETP 子产品知识（L1）
+    readers: [all]
+    missing: block-creating
+
+  knowledge.l2:
+    path: docs/knowledge/modules/<module>.md
+    stores: 模块级知识（L2），按 applicable_modules 命中
+    readers: [A2, A3, A4, A5]
+    missing: evidence-gap
+
+  knowledge.glossary:
+    path: docs/knowledge/etp/glossary.md
+    stores: 领域术语表
+    readers: [A2, A4]
+    missing: evidence-gap
+
+  # 11 个技能，逐个登记（不用通配，避免"新增技能忘了登记"时静默通过）
+  skills.etp-awf-workflow:
+    path: .claude/skills/etp-awf-workflow/SKILL.md
+    stores: 状态机、产物协议、C01–C24、CE/AE、门禁、装配、编排规则
+    readers: [all]
+    missing: block-stage
+
+  skills.etp-code-graph-query:
+    path: .claude/skills/etp-code-graph-query/SKILL.md
+    stores: 三级检索阶梯、证据九型、降级登记
+    readers: [A3, A4, A5]
+    missing: block-stage
+
+  skills.etp-platform-capability:
+    path: .claude/skills/etp-platform-capability/SKILL.md
+    stores: HIS 能力目录与封装复用判定
+    readers: [A3, A4, A5]
+    missing: block-stage
+
+  skills.etp-runtime-evidence:
+    path: .claude/skills/etp-runtime-evidence/SKILL.md
+    stores: 运行时四通道、授权红线、证据格式
+    readers: [A3, A5]
+    missing: block-stage
+
+  skills.etp-data-schema-design:
+    path: .claude/skills/etp-data-schema-design/SKILL.md
+    stores: DDL/DML 规范、SQL 模板、D01–D12
+    readers: [A4, A5]
+    missing: block-stage
+
+  skills.etp-api-mq-design:
+    path: .claude/skills/etp-api-mq-design/SKILL.md
+    stores: 接口/MQ 规范、开发者文档模板、I01–I12
+    readers: [A4, A5]
+    missing: block-stage
+
+  skills.etp-legacy-saas-analysis:
+    path: .claude/skills/etp-legacy-saas-analysis/SKILL.md
+    stores: SaaS 专项、存量兼容、S01–S15
+    readers: [A2, A3, A4, A5]
+    missing: block-stage
+
+  skills.etp-design-doc-writing:
+    path: .claude/skills/etp-design-doc-writing/SKILL.md
+    stores: 五类文档模板与双产物规范
+    readers: [A1, A2, A3, A4]
+    missing: block-stage
+
+  skills.etp-design-review:
+    path: .claude/skills/etp-design-review/SKILL.md
+    stores: 八层评审标准、问题分级、修订指令格式
+    readers: [A5]
+    missing: block-stage
+
+  skills.etp-project-checklist:
+    path: .claude/skills/etp-project-checklist/SKILL.md
+    stores: 项目特有检查项（空实现，来源待补）
+    readers: [A3, A4, A5]
+    missing: ignore
+
+  skills.etp-requirement-fetch:
+    path: .claude/skills/etp-requirement-fetch/SKILL.md
+    stores: US 平台对接（空实现，接口待接）
+    readers: [A1]
+    missing: ignore
+
+  # ── 产物模板 ──
+  template.source:
+    path: .claude/skills/etp-design-doc-writing/references/source-template.md
+    stores: ART-11 模板
+    readers: [A1]
+    missing: fallback-skeleton
+
+  template.requirement:
+    path: .claude/skills/etp-design-doc-writing/references/requirement-template.md
+    stores: ART-21 模板
+    readers: [A2]
+    missing: fallback-skeleton
+
+  template.impact:
+    path: .claude/skills/etp-design-doc-writing/references/impact-template.md
+    stores: ART-31 模板
+    readers: [A3]
+    missing: fallback-skeleton
+
+  template.design:
+    path: .claude/skills/etp-design-doc-writing/references/design-template.md
+    stores: ART-41 模板
+    readers: [A4]
+    missing: fallback-skeleton
+
+  template.review:
+    path: .claude/skills/etp-design-doc-writing/references/review-template.md
+    stores: ART-51 模板
+    readers: [A5]
+    missing: fallback-skeleton
+
+  template.ddl:
+    path: .claude/skills/etp-data-schema-design/references/50-sql-template.md
+    stores: ART-45/46 模板
+    readers: [A4]
+    missing: block-artifact
+
+  template.contract:
+    path: .claude/skills/etp-api-mq-design/references/40-doc-template-api.md
+    path_alt: .claude/skills/etp-api-mq-design/references/41-doc-template-mq.md
+    stores: ART-47/48 模板
+    readers: [A4]
+    missing: block-artifact
+
+  # ── 检查项口径 ──
+  checklist.s:
+    path: .claude/skills/etp-legacy-saas-analysis/references/saas-checklist.md
+    stores: S01–S15 判定口径
+    readers: [A4, A5, controller]
+    missing: check-fail
+
+  checklist.d:
+    path: .claude/skills/etp-data-schema-design/references/60-checkpoints-d01-d12.md
+    stores: D01–D12 判定口径
+    readers: [A4, A5, controller]
+    missing: check-fail
+
+  checklist.i:
+    path: .claude/skills/etp-api-mq-design/references/50-checkpoints-i01-i12.md
+    stores: I01–I12 判定口径
+    readers: [A4, A5, controller]
+    missing: check-fail
+
+  # ── 平台能力与运行时通道 ──
+  capability.catalog:
+    path: .claude/skills/etp-platform-capability/references/capability-index.md
+    stores: HIS 能力目录（也是 R3/R4 的登记前提）
+    readers: [A3, A4, A5, controller]
+    missing: evidence-gap
+
+  runtime.channels:
+    path: .claude/skills/etp-runtime-evidence/references/platform-query.md
+    stores: R3/R4 平台查询入口登记表
+    readers: [A3, A5]
+    missing: evidence-gap
+
+  runtime.dbx:
+    path: .claude/skills/etp-runtime-evidence/references/dbx-queries.md
+    stores: R1 只读查询模板
+    readers: [A3, A5]
+    missing: evidence-gap
+
+  runtime.debugger:
+    path: .claude/skills/etp-runtime-evidence/references/logpoint-recipes.md
+    stores: R2 logpoint 场景模板
+    readers: [A3, A5]
+    missing: evidence-gap
+
+  # ── 批次 ──
+  batch.portfolio:
+    path: docs/awf/portfolio.yaml
+    stores: 批次、依赖、冲突登记（ART-04）
+    readers: [awf-batch, A3, A5]
+    # generated：这是每个批次由人新建的产物，不是仓库自带文件，缺失是常态
+    origin: generated
+    missing: ignore
+
+  batch.template:
+    path: docs/awf/portfolio.template.yaml.md
+    stores: 批次模板
+    readers: [etp-awf-batch]
+    missing: ignore
+
+  # ── 自指 ──
+  defaults:
+    path: .claude/awf-config.yaml
+    stores: 覆盖下方 defaults 段的默认值（本文件自身）
+    readers: [all]
+    missing: block-creating
+
+# ── 2. 默认值 ────────────────────────────────────────────────────────────────
+#
+# 优先级（低 → 高）：下面这些内建默认值 → 本文件的显式覆盖 → US 级 ART-01。
+# 任意一层缺失都回落到上一层，不报错。
+# 唯一例外：verify_mode 是"风险态度"而非"技术参数"，本文件也不给它默认值，
+# 必须由人在 /etp-awf-start 每次显式给出；缺失即拒绝启动。
+
+defaults:
+  # null 表示"必须由人给"，不是"取代码默认"
+  verify_mode: null
+  change_tier: T1
+  max_actions: 8
+  max_actions_cap: 20
+  budget_floor: 50000
+  risk_default: MEDIUM
+  checklist_strict_mode: false
+  template_missing_strategy: builtin_skeleton
+  artifact_status_quick: DRAFT
+
+retrieval_budget:
+  # 上限：超限记 truncated 并降置信度
+  a3:
+    l1_max: 60
+    l2_max: 20
+    r1_max: 10
+    r2_max: 5
+  # 下限：不得压缩
+  a5:
+    l1_min: 10
+    l2_min: 3
+    r1_min: 1
+    r2_min: 1
+
+gate_timeout:
+  # 超时 → TIMED_OUT → BLOCKED；禁止自动批准
+  G1: 2d
+  G2: 1d
+  G3: 3d
+
+resource_limits:
+  ide_windows: 2
+  max_concurrent_runtime_queries: 4

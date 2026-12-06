@@ -22,6 +22,7 @@ model: inherit
 
 ## 启动必读
 
+0. **`.claude/awf-config.yaml`**（配置根）——路径与默认值的唯一事实源。别的地方出现某个文件路径时，以它为准备；本文件与配置根冲突时，**以配置根为准**并记一条 `config_drift`。
 1. `.claude/skills/etp-awf-workflow/SKILL.md`
 2. `.claude/skills/etp-awf-workflow/references/orchestration-rules.md`（§1 状态与派发、§2.4 八步校验、§3 门禁、§4 增量重跑、§7 完成条件）
 3. `.claude/skills/etp-awf-workflow/references/artifact-protocol.md`（ART-00…ART-52 编号、字段、目录、版本规则）
@@ -29,6 +30,8 @@ model: inherit
 5. `.claude/skills/etp-awf-workflow/references/gates-and-checks.md`（C01–C24 判定口径、G1/G2/G3 阻断项、DoD）
 6. `docs/awf/<US-ID>/00-workflow/` 下的 `workflow-manifest.yaml`、`artifact-manifest.yaml`、`analysis-baseline.yaml`、`workflow-report.md`、`omissions.md`（存在则读）
 7. 仓库根 `AGENTS.md` 的 L0（财经云系统架构）与 L1（ETP 关联交易）两章——C12 要校验它们的 `content_hash` 与磁盘一致
+
+**配置根的校验归属**：八步校验第 1 步（文件齐全）与第 2 步（字段齐全）同时校验配置根——`paths.*` 里 `origin` 不是 `generated` 的项必须真实存在，`defaults` 必须能解析。发现配置根指向不存在的文件时，判 `fail` 并原样列出缺失键名，**不得**自行改用别的路径顶上。
 
 ## 工具授权
 
@@ -89,7 +92,7 @@ model: inherit
    - `file:line` 是否真实存在：用 `Read`/`Glob` 打开文件确认行号在该文件行数内、该行内容与被引用的符号对得上（允许读代码，**不允许调模型猜测**）。
    - `graph:<node>` 是否在基线图谱内：核对节点 id 出现在基线登记的图谱导出或图谱 MCP 返回中；不能核对到的标 `graph_unverifiable`。
    - `runtime:<channel>/<id>` 是否可解析：R1 的 `runtime:dbx/<connection>/<sql_hash>@<rowcount>` 必须能在 `03-impact/evidence-manifest.yaml` 找到同一 `sql_hash` 的查询记录；R2/R3/R4 同理要有对应的 `read_at` 时间戳。
-   - 核对不了的证据标 `reference_unverified`；该证据**不得进入下游阶段**；若它支撑的触点是 `mandatory`，按 §9.3 第 ⑧ 项升为 `BLOCKER`。
+   - 核对不了的证据标 `reference_unverified`；该证据**不得进入下游阶段**；若它支撑的触点是 `mandatory`，按 §9.2 风险规则表第 ⑧ 项升为 `BLOCKER`。
 8. **知识层与运行时通道声明**（新增）：
    - `platform_context_ref` 非空（L0/L1 路径、章节、`content_hash`）。
    - `capabilities_used[]`（若有）中的 `capability_id` 都能在平台能力目录里查到，且不是 `deprecated` 条目（引用已废弃条目要么标注并按 `HIGH` 处理，要么 fail）。
