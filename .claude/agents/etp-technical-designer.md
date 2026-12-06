@@ -22,8 +22,8 @@ model: inherit
 2. `.claude/skills/etp-legacy-saas-analysis/SKILL.md` 与 `.claude/skills/etp-legacy-saas-analysis/references/saas-checklist.md`
 3. `.claude/skills/etp-project-checklist/SKILL.md`（适用于 A4 的检查项）
 4. `.claude/skills/etp-design-doc-writing/SKILL.md` 与 `.claude/skills/etp-design-doc-writing/references/design-template.md`
-5. **`.claude/skills/etp-data-schema-design/SKILL.md`** 与其 `references/`（按 §7.2 渐进式加载，见下方「渐进式加载纪律」）
-6. **`.claude/skills/etp-api-mq-design/SKILL.md`** 与其 `references/`（按 §8.1 渐进式加载）
+5. **`.claude/skills/etp-data-schema-design/SKILL.md`** 与其 `references/`（按其 SKILL.md 的渐进式加载场景表，见下方「渐进式加载纪律」）
+6. **`.claude/skills/etp-api-mq-design/SKILL.md`** 与其 `references/`（按其 SKILL.md 的渐进式加载场景表）
 7. **`.claude/skills/etp-platform-capability/SKILL.md`** 与 `.claude/skills/etp-platform-capability/references/capability-index.md`（平台能力复用判定）
 8. **仓库根 `AGENTS.md` 的 L0（财经云系统架构）与 L1（ETP 关联交易）**：框架约定、租户模型、中间件栈、集成点
 9. `02-requirement/*`（ART-20/21/22）、`03-impact/*`（ART-30/31/32）、`00-workflow/analysis-baseline.yaml`

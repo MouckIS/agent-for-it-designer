@@ -9,6 +9,15 @@
 3. `.claude/skills/etp-awf-workflow/references/orchestration-rules.md`（状态与派发、八步校验、门禁、增量重跑、批次、异常处理）
 4. `.claude/workflows/awf.js`（单 US 编排）、`.claude/workflows/awf-batch.js`（多 US 批次）
 
+## 约定配置（改内容不改代码）
+
+模板、知识、规范、检查项、运行时模板的**路径与默认值**统一登记在 `.claude/awf-config.yaml`（配置根）。它是唯一事实源，其它位置只引用键名。
+
+- 加一条平台能力 / 一条 D 或 I 检查项 / 一个运行时查询模板 / 一份产物模板 → 改对应登记文件，**不改任何 `.js`**
+- 加一个可配置项 → 配置根加一行
+- 唯一需要改代码的场景：状态迁移（`awf.js` 的 `ROUTE` + `orchestration-rules.md` §1）与 C 规则（`gates-and-checks.md` §4 + `awf.js` 的 `STAGES[].checks`）
+- `verify_mode` 无默认值，必须每次显式给出；其余项都有内建默认值，装好即可跑
+
 ## 何时启用
 
 - 输入产品 US / 需求，要求做需求澄清、影响分析或技术方案设计
@@ -75,7 +84,7 @@
 | `etp-awf-workflow` | 每次 `/etp-awf-*`、每个子代理启动 | 状态机、产物协议、C01–C24 与 CE/AE 要素、门禁、上下文装配、编排规则 |
 | `etp-requirement-fetch` | A1 取 US | 平台对接（当前占位，待接平台接口） |
 | `etp-project-checklist` | A3/A4/A5 执行检查项 | 项目特有检查项（当前占位，待接在线文档） |
-| `etp-code-graph-query` | A3/A5/A4 检索前后 | **三级检索阶梯**：IDE 语义 → 图谱 → 静态降级；证据七型 + `ide_index` |
+| `etp-code-graph-query` | A3/A5/A4 检索前后 | **三级检索阶梯**：IDE 语义 → 图谱 → 静态降级；证据九型（含 `ide_index`） |
 | `etp-platform-capability` | A3/A4/A5 判断「是否用了/是否绕过平台封装」 | HIS 能力目录（封装入口、约束、检索关键词、常见坑） |
 | `etp-runtime-evidence` | A3/A5 需要运行时事实 | 四通道（`dbx` / `ij-debugger` / 平台入口 / 可观测）、授权红线、证据格式 |
 | `etp-data-schema-design` | A4 数据设计、A5 数据专项 | DDL/DML 规范（渐进式）、可直接执行 SQL 模板、D01–D12 |

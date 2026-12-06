@@ -288,7 +288,7 @@ A5 结论为 `FAIL` 时：
 | 图谱与代码不一致 | 以工作树代码为准，记 `graph_drift`；相关结论不得标 `VALID`/冻结 |
 | **运行时通道被拒**（`dbx` 安全策略拒、logpoint 无法放置） | **不得换客户端绕过**；记 `channel_denied` / `evidence_gap` 并转人工；logpoint 先换到最早可执行行，仍不行则放弃该证据 |
 | 运行时通道不可用（R1–R4 任一） | 按触发表判定是否必须；必须则进 `WAITING_RUNTIME_EVIDENCE`；超 SLA 且无 `BLOCKER` → `needs_runtime_confirm` 继续；有 `BLOCKER` → `BLOCKED` |
-| **`reference_unverified` 证据** | controller 阻断该证据进下游；所属触点若 `mandatory` 则升 `BLOCKER`（C19/§9.3 ⑧）；`final` 下必须修复 |
+| **`reference_unverified` 证据** | controller 阻断该证据进下游；所属触点若 `mandatory` 则升 `BLOCKER`（C19 / §9.2 风险规则表 ⑧）；`final` 下必须修复 |
 | **`CONDITIONAL_PASS` 未关闭就进 G3** | controller 拒绝进入 G3，停在 `CONDITIONAL_RESOLUTION`，记入 `workflow-report.md` |
 | **`quick` 模式命中 CE-01/02/03** | 结论页标 `HIGH_RISK_UNREVIEWED`，产物禁交付；仍走 `COMPLETED_AUTO`，标记不可清除；其余 CE 命中标 `RISK_UNREVIEWED` 并写入 ART-49 |
 | 检查项清单不可用 | 置 `BLOCKED`，不得跳过检查推进 |

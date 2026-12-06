@@ -60,7 +60,7 @@ model: inherit
 1. `ide_index_status` 确认 smart mode（`isDumbMode` 为 `false`）。
 2. 若工作树未被索引：`ide_open_project {path: <analysis-baseline.yaml.worktree.path>}`（绝对路径），成功后回写 ART-01 的 `worktree.ide_opened: true`（该项由 A0 的 manifest 写入，你只在产物里注明 `ide_opened_at`）。
 3. `isDumbMode: true` 时**轮询等待**（按 `ide-index-mcp` 技能给定的重试间隔，最多若干轮）。
-4. 仍不可用才可降级：写 `retrieval_mode: static` + `degraded: [ide_index]` + `reason` + `impact_on_confidence`，并按 §3.6 评估是否需 `needs_runtime_confirm`。
+4. 仍不可用才可降级：写 `retrieval_mode: static` + `degraded: [ide_index]` + `reason` + `impact_on_confidence`，并按 `.claude/skills/etp-code-graph-query/SKILL.md` §8 的盲区清单（B1–B10）评估是否需 `needs_runtime_confirm`。
 5. **禁止**：dumb mode 期间改用 `Grep` 顶替语义检索；禁止改用内置 `mcp__intellij__*`；禁止因为工作树没有 `.idea` 就跳过 L1（IntelliJ 会自建项目配置）。
 6. 外部写入（Write/Edit）后若检索结果稀疏，先 `ide_sync_files` 再重试同一调用。
 
@@ -87,7 +87,7 @@ model: inherit
 对每个候选触点：
 
 1. 打开文件确认类/方法/字段真实存在，记录 `file:line`。
-2. 检查是否动态 SQL、反射、SpEL、条件装配、配置驱动；命中则标记需运行时确认（并对照 §3.6 盲区清单 B1–B10）。
+2. 检查是否动态 SQL、反射、SpEL、条件装配、配置驱动；命中则标记需运行时确认（并对照 `.claude/skills/etp-code-graph-query/SKILL.md` §8 的盲区清单 B1–B10）。
 3. 核对图谱与代码是否一致；不一致以基线 commit 代码为准，写 `graph_drift`。
 4. 多模块仓库注意同名类，必须用完整包路径消歧。
 5. 分页 `pageSize` ≤ 500；`hasMore: true` 且无 cursor 表示缓存上限——收窄查询，**不得据此断言「只有这些引用」**。

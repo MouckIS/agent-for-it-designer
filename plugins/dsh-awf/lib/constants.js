@@ -355,7 +355,7 @@ export const CHECKS = [
   { id: 'C14', title: '来源含 url/fetched_at/content_hash，assets 真实且识读卡完整', strength: 'A', stage: 'A1', gate: ['G1'], blocking: true },
   { id: 'C15', title: '适用检查项（S/D/I）都有结论，not_applicable 有理由；检索预算已写入产物', strength: 'B', stage: null, gate: ['G1', 'G2', 'G3'], blocking: true },
   { id: 'C16', title: '批次模式触点重叠的 US 已在 ART-04 登记依赖或冲突', strength: 'A', stage: 'A5', gate: ['G3'], blocking: true },
-  // ── 本版新增的四条（final-design §9.4）──
+  // ── 本版新增的四条（final-design §9.3）──
   { id: 'C17', title: '核心要素 CE-01…CE-09 在 iterative/final 下全部闭合（有处置记录且非 pending）', strength: 'A', stage: 'A5', gate: ['G1', 'G2', 'G3'], blocking: true },
   { id: 'C18', title: 'quick 下 ART-49 存在，且每条未闭合的 CE/AE 都有 reason/impact_if_wrong/suggested_owner', strength: 'A', stage: 'A5', gate: ['G3'], blocking: true },
   { id: 'C19', title: 'risk 等级与风险规则表一致；risk_rule_hits 非空时等级不低于命中项；BLOCKER 不得被接受', strength: 'A', stage: 'A3', gate: ['G2', 'G3'], blocking: true },

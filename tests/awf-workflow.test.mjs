@@ -18,6 +18,13 @@ const rulesPath = path.join(repoRoot, '.claude/skills/etp-awf-workflow/reference
 
 // 归一化行尾：仓库 core.autocrlf=true，检出可能是 CRLF；比对逻辑必须与行尾无关。
 const normalize = (text) => text.replace(/\r\n/g, '\n')
+
+// 配置根用插件自带的零依赖 YAML 子集解析：仓库没有 node_modules，
+// 不能指望 js-yaml；而且这样测的就是运行时真正会用的那个解析器。
+const { parse: parseYaml } = await import(
+  path.join(repoRoot, 'plugins/dsh-awf/lib/yaml.js')
+)
+
 const src = normalize(fs.readFileSync(scriptPath, 'utf8'))
 
 // ── 1. 拆出 meta 与脚本正文 ─────────────────────────────────────────────────
@@ -464,6 +471,90 @@ test('阶段 prompt 含必读、基线、约束与输出目录', async () => {
   const ctrl = calls.find((c) => c.label === 'verify A1').prompt
   for (const must of ['校验八步', 'C13', 'C14', 'sha256', 'workflow-report.md', '证据引用存在性', 'platform_context']) {
     assert.ok(ctrl.includes(must), `校验 prompt 缺少「${must}」`)
+  }
+})
+
+// ── 3.6b 配置根（约定配置的唯一事实源） ────────────────────────────────────
+
+// 为什么测这个：设计文档 §2.2 把路径登记成一份清单，但清单本身会腐坏——
+// 有人改技能目录名、删模板、换文件名，配置根却还指着旧路径，于是子代理
+// 装配时读到不存在的文件，最后退化成「按常识编」。这里把清单和磁盘钉死。
+const configPath = path.join(repoRoot, '.claude/awf-config.yaml')
+const configSrc = normalize(fs.readFileSync(configPath, 'utf8'))
+
+test('配置根可解析，且声明了 paths 与 defaults 两段', () => {
+  const cfg = parseYaml(configSrc)
+  assert.equal(cfg.kind, 'awf-config')
+  assert.equal(typeof cfg.version, 'number', '配置根必须有数字版本号')
+  assert.ok(cfg.paths && Object.keys(cfg.paths).length > 0, 'paths 段不能为空')
+  assert.ok(cfg.defaults && Object.keys(cfg.defaults).length > 0, 'defaults 段不能为空')
+})
+
+test('配置根登记的每个路径都在磁盘上存在', () => {
+  const cfg = parseYaml(configSrc)
+  const missing = []
+  for (const [key, spec] of Object.entries(cfg.paths)) {
+    // origin: generated 表示这是每个批次由人新建的产物（如 portfolio.yaml），
+    // 缺失是常态，不该按"配置腐坏"处理。
+    if (spec.origin === 'generated') continue
+    for (const raw of [spec.path, spec.path_alt].filter(Boolean)) {
+      const p = raw.split('#')[0]
+      if (p.includes('<module>')) continue // 占位符，按 applicable_modules 展开
+      if (!fs.existsSync(path.join(repoRoot, p))) missing.push(`${key} -> ${p}`)
+    }
+  }
+  assert.deepEqual(missing, [], `配置根指向了不存在的文件：${missing.join('；')}`)
+})
+
+test('generated 项必须说明缺失时的行为是 ignore（不阻断）', () => {
+  const cfg = parseYaml(configSrc)
+  for (const [key, spec] of Object.entries(cfg.paths)) {
+    if (spec.origin !== 'generated') continue
+    assert.equal(spec.missing, 'ignore',
+      `${key} 是生成物，缺失不该阻断流程`)
+  }
+})
+
+test('配置根的自指项指向自己（defaults 键）', () => {
+  const cfg = parseYaml(configSrc)
+  assert.equal(cfg.paths.defaults.path, '.claude/awf-config.yaml')
+})
+
+test('配置根覆盖全部 11 个技能，不多不少', () => {
+  const cfg = parseYaml(configSrc)
+  const registered = Object.keys(cfg.paths)
+    .filter((k) => k.startsWith('skills.'))
+    .map((k) => k.slice('skills.'.length))
+    .sort()
+  const onDisk = fs.readdirSync(path.join(repoRoot, '.claude/skills'), { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort()
+  assert.deepEqual(registered, onDisk, '配置根的技能清单与 .claude/skills/ 目录必须一致')
+})
+
+test('verify_mode 在配置根里没有默认值（必须由人每次给）', () => {
+  const cfg = parseYaml(configSrc)
+  assert.equal(cfg.defaults.verify_mode, null,
+    'verify_mode 是风险态度而非技术参数：给了默认值就等于允许「不问就按未评审跑」')
+})
+
+test('配置根的默认值与 awf.js 的内建值一致', () => {
+  const cfg = parseYaml(configSrc)
+  const maxM = src.match(/const MAX_ACTIONS = [^\n]*: (\d+)/)
+  const budgetM = src.match(/const MIN_BUDGET_LEFT = (\d+)/)
+  assert.ok(maxM && Number(maxM[1]) === cfg.defaults.max_actions,
+    `max_actions 不一致：脚本 ${maxM && maxM[1]} vs 配置 ${cfg.defaults.max_actions}`)
+  assert.ok(budgetM && Number(budgetM[1]) === cfg.defaults.budget_floor,
+    `budget_floor 不一致：脚本 ${budgetM && budgetM[1]} vs 配置 ${cfg.defaults.budget_floor}`)
+})
+
+test('配置根不硬编码业务内容（CF-1：无具体表名/字段名/平台类名）', () => {
+  const cfg = parseYaml(configSrc)
+  // 值里允许出现路径与键名，但不允许出现具体业务标识
+  const json = JSON.stringify(cfg)
+  for (const banned of ['ETP_RELATED_PARTY', 'his-starter-mq', 'com.his.', 'tenant_id', 'belong_period']) {
+    assert.ok(!json.includes(banned), `配置根不得出现业务标识「${banned}」（应放在 §2.4 登记的文件里）`)
   }
 })
 

@@ -243,7 +243,7 @@ export async function startWorkflow(store, request) {
     throw new StoreError('EEXISTS', `${usId} 已有 workflow-manifest.yaml：用 /etp-awf-status 查看，不要重复 start`)
   }
   const baseline = request.baseline || {}
-  // 六项基线（final design §5.3）：repository（含 base_commit）/ knowledge_graph /
+  // 六项基线（final design §6.3）：repository（含 base_commit）/ knowledge_graph /
   // platform_context（AGENTS.md 的 L0/L1）/ documentation / skills / runtime_channels。
   const REQUIRED_BASELINE = ['repository', 'knowledge_graph', 'platform_context', 'documentation', 'skills', 'runtime_channels']
   const missing = REQUIRED_BASELINE.filter(key => {
