@@ -12,9 +12,25 @@
 
 1. **未核实不得写成事实**。`entry_point`、`module`、`constraints[]` 三列凡未经源码或官方文档确认，一律写字面量 `待补`，`evidence_source` 同步写 `待补（来源：HIS 平台文档 / his-starter-* 源码）`。
 2. **不得编造类名**。`detect_keywords[]` 里出现的标识符是**检索建议**（用于 `ide_find_symbol`/`ide_search_text`/`rg` 的第一轮试探），不是"已核实的 API"。核实前不得在 A3/A4/A5 产物里把它当作 `entry_point` 证据。
-3. **只信任基线 commit**。核实到的入口必须能复核到 `path:line`，并按 §2.3 标注来源等级（官方文档 / 二方包源码 / 本产品既有实现）。既有实现只能引用为"现状如此，非推荐做法"。
+3. **只信任基线 commit**。核实到的入口必须能复核到 `path:line`，并按 §1.4 标注 `source_grade`。既有实现只能引用为「现状如此，非推荐做法」。
 4. **一条能力一个 ID**，不复用、不重编号。拆分与合并只允许新增 ID 并把旧 ID 置 `deprecated`。
 5. **能力目录是基线产物**。`version` 与 `content_hash` 进入 ART-01 `platform_capabilities`；目录变化触发定向重跑（设计文档 §10.3）。
+
+### 1.4 `source_grade` 判定（来源等级）
+
+每条能力用法必须标一个 `source_grade`，它决定这条证据**能支撑多强的结论**：
+
+| `source_grade` | 含义 | 可复核形态 | 能支撑什么 | 不能支撑什么 |
+| --- | --- | --- | --- | --- |
+| `docs` | 官方平台文档或使用规范里明确写了该入口 | `doc:<doc-id>#<clause>` 或 `path:line`（文档仓） | 「平台提供的入口是这个」 | 现网代码是否真的用了它 |
+| `starter_source` | 二方/三方包源码里可见该封装实现（`his-starter-*` 等） | `<jar/源码路径>:<line>` | 「封装的行为是这样」 | 业务代码有没有走这条路径 |
+| `existing_impl` | 仅从本产品既有业务代码里看到有人这么用 | `path:line`（业务代码） | 「现状如此，可作为影响面依据」 | **不能当推荐做法**；也不能证明这是官方入口 |
+
+**判定纪律**：
+
+1. `source_grade` 三值**只取其一**，不得组合（如 `docs+starter_source`）；需要多重依据时给多条 `platform_capability_usage[]`。
+2. `existing_impl` 单独出现时，结论最多写到「现状如此」，A4 **不得**据此判定「复用平台封装」，A5 可据此判 `HIGH`（存在绕封装风险）。
+3. 三者都拿不到 → 不写 `source_grade`，改写 `needs_runtime_confirm` 或 `待补`，不得猜。
 
 ### 1.2 判定"能力被使用"的最低证据
 

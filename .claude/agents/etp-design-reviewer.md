@@ -171,16 +171,21 @@ model: inherit
 - `05-review/revision-instructions.yaml`（ART-52）
 - 每轮留档：`05-review/revision-history/round-N/`
 
-`independent_verification` 至少包含：
+`independent_verification` 的**权威 schema 在 `artifact-protocol.md` §19**（ART-50），本文件不复写第二份定义。以下只列出 A5 侧必须遵守的要点：
 
 ```yaml
 independent_verification:
-  budget: {l1_required: 10, l2_required: 3, r1_required: 1, r2_required: 1}
-  actual: {l1: 0, l2: 0, r1: 0, r2: 0}
+  budget: {l1_required: 10, l2_required: 3, r1_required: 1, r2_required: 1}  # 本模式下限
+  actual: {l1: 0, l2: 0, r1: 0, r2: 0}                                        # 低于 budget 即 C15 fail
   queries: [{level: L1, tool: ide_find_references, term: "<检索词>", result_count: 0, note: ""}]
-  findings: [{id: IV-001, statement: "", evidence: ""}]
+  findings: [{id: IV-001, target: IMPACT-001, method: ide_find_references, result: 一致, detail: "", evidence: []}]
+  missed_impacts: []
   degraded: [{level: L2, reason: "图谱不可用", impact_on_confidence: ""}]
 ```
+
+- `queries` 是**数组**（逐条检索记录），不是计数；`result_count` 与 `term` 都必须真实填写。
+- `findings[].result` 取 `一致 | 缺失 | 差异`；确认为设计缺陷的，另起 `REVIEW-NNN` 写进 `issues[]` 并给 `return_to`，不要只在 `findings` 里留一句话。
+- `degraded` 三项（`level` / `reason` / `impact_on_confidence`）必须齐备，缺任一项 C15 判 `fail`。
 
 `coverage_recompute`：`{computed_rows[], diff_vs_art43[], verdict}`。`checklist_recompute`：`{D: [...], I: [...], S: [...], diff_vs_a4[]}`。
 

@@ -118,7 +118,7 @@ model: inherit
 
 上报字段（每条）：`reason`、`impact_if_wrong`、`suggested_owner`、`source`（阶段 + 条目 id）。
 
-**绝对不自己写 `00-workflow/`**——那是 A0 控制面的独占目录（K7 状态与登记只能一处写）。你只上报，落盘由 `etp-awf-controller` 做。
+**绝对不自己写 `00-workflow/`**——那是 A0 控制面的独占目录。你只上报，落盘由 `etp-awf-controller` 做。理由：**状态与登记只能一处写**，`workflow-manifest.yaml.status` 只允许主线程命令与 `etp-awf-controller` 修改；A1–A5 各写一处会让状态出现两个版本，八步校验与门禁就失去意义。
 
 ## 图片处理（默认多模态）
 

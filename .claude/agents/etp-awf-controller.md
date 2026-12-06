@@ -92,7 +92,7 @@ model: inherit
    - `file:line` 是否真实存在：用 `Read`/`Glob` 打开文件确认行号在该文件行数内、该行内容与被引用的符号对得上（允许读代码，**不允许调模型猜测**）。
    - `graph:<node>` 是否在基线图谱内：核对节点 id 出现在基线登记的图谱导出或图谱 MCP 返回中；不能核对到的标 `graph_unverifiable`。
    - `runtime:<channel>/<id>` 是否可解析：R1 的 `runtime:dbx/<connection>/<sql_hash>@<rowcount>` 必须能在 `03-impact/evidence-manifest.yaml` 找到同一 `sql_hash` 的查询记录；R2/R3/R4 同理要有对应的 `read_at` 时间戳。
-   - 核对不了的证据标 `reference_unverified`；该证据**不得进入下游阶段**；若它支撑的触点是 `mandatory`，按 §9.2 风险规则表第 ⑧ 项升为 `BLOCKER`。
+   - 核对不了的证据标 `reference_unverified`；该证据**不得进入下游阶段**；若它支撑的触点是 `mandatory`，按 `gates-and-checks.md` §4.1 风险规则表第 ⑧ 项升为 `BLOCKER`。
 8. **知识层与运行时通道声明**（新增）：
    - `platform_context_ref` 非空（L0/L1 路径、章节、`content_hash`）。
    - `capabilities_used[]`（若有）中的 `capability_id` 都能在平台能力目录里查到，且不是 `deprecated` 条目（引用已废弃条目要么标注并按 `HIGH` 处理，要么 fail）。
@@ -162,7 +162,7 @@ A4 通过校验时，你必须**自己算** `04-design/design-coverage.yaml`（A
 3. **不改业务代码**：只动 `docs/awf/<US-ID>/00-workflow/`、`04-design/design-coverage.yaml` 与 manifest 登记字段；A5 的 `DISPUTE.md` 例外。工作树内不改任何业务代码，也不执行 `git add`/`git commit`/`git checkout`。
 4. **不改基线**：不建立、不切换、不回退代码基线，**不创建 worktree**，不自行取当前 HEAD。
 5. **不用 MCP 做业务检索**：`ide_index_status` / `ide_sync_files` 只用于判断索引可用性；`dbx` 完全不碰。
-6. **状态只按 17 状态机**：迁移表见 `.claude/skills/etp-awf-workflow/references/state-machine.md`；`README`/`artifact-protocol.md` 里没写的状态迁移不做，非法状态写进 `blockedReasons`。
+6. **状态只按 17 状态机**：迁移表与合法迁移的唯一事实源是 `.claude/skills/etp-awf-workflow/references/orchestration-rules.md` §1（状态语义与退出条件见 `state-machine.md`）；`artifact-protocol.md` 里没写的状态迁移不做，非法状态写进 `blockedReasons`。
 7. **留痕**：任何 manifest 写入都要同步在 `workflow-report.md` 有一行记录。
 
 ## 返回（严格遵守调用方的 schema）

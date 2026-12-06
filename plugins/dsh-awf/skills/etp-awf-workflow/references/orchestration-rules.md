@@ -87,49 +87,49 @@ A1–A5 与 A0 执行层都用 workflow 脚本的 `agent(prompt, opts)` 派发�
 本阶段输出目录：docs/awf/<US-ID>/<本阶段目录>/
 验证模式：verify_mode=<quick|iterative|final>（决定门禁与审查范围，不得改变检查深度）
 
-## 1) 必读（全部用绝对路径）
+1) 必读（全部用绝对路径）
 - .claude/skills/etp-awf-workflow/SKILL.md
 - .claude/skills/etp-awf-workflow/references/<artifact-protocol|context-assembly|gates-and-checks|state-machine>.md
 - .claude/skills/<本阶段领域 skill>/SKILL.md（按渐进式加载 references，不要一次全读）
 
-## 2) 输入产物
+2) 输入产物
 版本以 00-workflow/workflow-manifest.yaml 与 artifact-manifest.yaml 为准；逐个列出本阶段允许读取的产物。
 A1 额外：US 来源 <链接或路径>
 
-## 3) 分析基线
+3) 分析基线
 - repository: <name> / <branch> / <commit>
 - worktree: <path> / <branch> / base_commit=<...> / head_commit=<...>
 - knowledge_graph: <version 或 none，含 lag_policy>
 - documentation / skills: <版本>
 - platform_capabilities: <catalog 路径> / <version> / <content_hash>
 
-## 4) 知识层（强制阅读，缺项即停）
+4) 知识层（强制阅读，缺项即停）
 - L0: <path>#<section> hash=<content_hash>
 - L1: <path>#<section> hash=<content_hash>
 - L2: <按 applicable_modules 命中的模块文档>
 
-## 5) 运行时通道状态
+5) 运行时通道状态
 - R1 dbx: <available / connections>
 - R2 ij-debugger: <available / project>
 - R3 platform: <available / 未登记入口的名称>
 - R4 observability: <available / entry>
 
-## 6) 本阶段任务
+6) 本阶段任务
 <该阶段 mission，逐条列出>
 
-## 7) 本阶段产出
+7) 本阶段产出
 <ART 编号 + 文件路径>
 
-## 8) 适用检查项
+8) 适用检查项
 <C 规则子集 + S/D/I 清单，按 change_tier 裁剪>
 
-## 9) 批次上下文
+9) 批次上下文
 <ART-04 摘要：depends_on / conflict_registry 中与本 US 相关的条目>
 
-## 10) 本轮修订指令（如有）
+10) 本轮修订指令（如有）
 <REV-NNN 原文与轮次>
 
-## 11) 硬约束
+11) 硬约束
 - 只写本阶段目录；不改其他阶段产物、不改 00-workflow/ 的 manifest、不改仓库业务代码
 - 检索阶梯：找定义/引用/实现/调用链必须先 L1（intellij-index），L2 图谱求广度，L3 静态仅作补充；降级必须登记 retrieval_mode、degraded[]、reason
 - 证据九型：ide_index / graph_proven / static_analysis / configuration_proven / git_history / runtime_proven / heuristic / needs_runtime_confirm / evidence_gap；无证据写 evidence_gap，不得断言无影响
@@ -139,14 +139,14 @@ A1 额外：US 来源 <链接或路径>
 - 检查项逐条给 pass / fail / not_applicable，not_applicable 需理由；检索次数写入 retrieval_stats
 - 不写业务代码
 
-## 12) 返回
+12) 返回
 只返回 schema 约束的结构化结果（stage / bundleId / version / status / files[] / counts / retrieval / channels / elements / blocked[] / needHuman[] / gateSignals / conclusion / next），不要写散文。
 ```
 
 修订回流时追加：
 
 ```text
-## 本轮修订指令（必须逐条回应）
+修订回流时追加（原文如此）：
 回流轮次：<round>；修订对象：<target_agent>
 issues:
 - <issue-1>
@@ -288,7 +288,7 @@ A5 结论为 `FAIL` 时：
 | 图谱与代码不一致 | 以工作树代码为准，记 `graph_drift`；相关结论不得标 `VALID`/冻结 |
 | **运行时通道被拒**（`dbx` 安全策略拒、logpoint 无法放置） | **不得换客户端绕过**；记 `channel_denied` / `evidence_gap` 并转人工；logpoint 先换到最早可执行行，仍不行则放弃该证据 |
 | 运行时通道不可用（R1–R4 任一） | 按触发表判定是否必须；必须则进 `WAITING_RUNTIME_EVIDENCE`；超 SLA 且无 `BLOCKER` → `needs_runtime_confirm` 继续；有 `BLOCKER` → `BLOCKED` |
-| **`reference_unverified` 证据** | controller 阻断该证据进下游；所属触点若 `mandatory` 则升 `BLOCKER`（C19 / §9.2 风险规则表 ⑧）；`final` 下必须修复 |
+| **`reference_unverified` 证据** | controller 阻断该证据进下游；所属触点若 `mandatory` 则升 `BLOCKER`（C19 / `gates-and-checks.md` §4.1 风险规则表 ⑧）；`final` 下必须修复 |
 | **`CONDITIONAL_PASS` 未关闭就进 G3** | controller 拒绝进入 G3，停在 `CONDITIONAL_RESOLUTION`，记入 `workflow-report.md` |
 | **`quick` 模式命中 CE-01/02/03** | 结论页标 `HIGH_RISK_UNREVIEWED`，产物禁交付；仍走 `COMPLETED_AUTO`，标记不可清除；其余 CE 命中标 `RISK_UNREVIEWED` 并写入 ART-49 |
 | 检查项清单不可用 | 置 `BLOCKED`，不得跳过检查推进 |

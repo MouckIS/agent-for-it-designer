@@ -549,6 +549,65 @@ test('配置根的默认值与 awf.js 的内建值一致', () => {
     `budget_floor 不一致：脚本 ${budgetM && budgetM[1]} vs 配置 ${cfg.defaults.budget_floor}`)
 })
 
+test('verify_mode 无静默默认值：缺参即拒绝，不得回落 iterative', () => {
+  // 设计约束：verify_mode 是「风险态度」，缺失时按默认推进会让产物被静默标成 VALID 可交付。
+  assert.ok(!/ARG_VERIFY_MODE\s*\|\|\s*'iterative'/.test(src),
+    'awf.js 不得在 verify_mode 缺失时回落 iterative')
+  assert.ok(!/normalizeVerifyMode\(pre\.verifyMode\)\s*\|\|\s*'iterative'/.test(src),
+    'awf.js 不得用 Preflight 结果回落 iterative')
+  assert.ok(/verify_mode 缺失：/.test(src),
+    'awf.js 必须在 verify_mode 缺失时显式报错')
+})
+
+test('change_tier：默认 T1、可从 manifest 读取、并且真的下发给子代理', () => {
+  const cfg = parseYaml(configSrc)
+  assert.equal(cfg.defaults.change_tier, 'T1', '配置根必须登记 change_tier 默认值')
+  // 内建默认值必须与配置根一致
+  assert.ok(/changeTier:\s*ARG_CHANGE_TIER\s*\|\|\s*'T1'/.test(src),
+    'awf.js 的内建 change_tier 默认值必须与配置根一致（T1）')
+  // Preflight schema 必须能收回 manifest 里的 change_tier，否则 manifest 不是事实源
+  assert.ok(/changeTier:\s*\{\s*enum:\s*\['T0',\s*'T1',\s*'T2'\]\s*\}/.test(src),
+    'PREFLIGHT_SCHEMA 必须包含 changeTier 枚举')
+  assert.ok(/ctx\.changeTier\s*=\s*ARG_CHANGE_TIER\s*\|\|\s*normalizeChangeTier\(pre\.changeTier\)/.test(src),
+    'change_tier 必须按 调用参数 > manifest > 默认 取值')
+  // 三个等级都必须有下发给子代理的说明，否则「按 tier 裁剪」是空指令
+  for (const tier of ['T0', 'T1', 'T2']) {
+    assert.ok(new RegExp(`\\b${tier}:\\s*\\[`).test(src), `TIER_NOTE 缺少 ${tier} 的说明`)
+  }
+  assert.ok(/briefChangeTier\(\)/.test(src), 'change_tier 说明必须真的进入派发 prompt')
+})
+
+test('gates-and-checks 里必须有 change_tier 与风险规则表（不得只留裸编号）', () => {
+  const g = normalize(fs.readFileSync(
+    path.join(repoRoot, '.claude/skills/etp-awf-workflow/references/gates-and-checks.md'), 'utf8'))
+  assert.ok(/### 0\.1 change_tier 判定/.test(g), 'change_tier 判定表必须落在 gates-and-checks.md')
+  assert.ok(/### 4\.1 风险等级确定性规则/.test(g), '风险规则表必须落在 gates-and-checks.md')
+  // 五级齐全
+  for (const lv of ['BLOCKER', 'HIGH', 'MEDIUM', 'LOW', 'INFO']) {
+    assert.ok(g.includes(lv), `风险规则表缺少等级 ${lv}`)
+  }
+  // 判定归属：模型只提案，controller 决定
+  assert.ok(/change_tier_hits\[\]/.test(g), '必须定义 change_tier_hits[] 上报字段')
+})
+
+test('S01–S15 在 saas-checklist.md 里逐条有编号（不是只有区间端点）', () => {
+  const c = normalize(fs.readFileSync(
+    path.join(repoRoot, '.claude/skills/etp-legacy-saas-analysis/references/saas-checklist.md'), 'utf8'))
+  const heads = [...c.matchAll(/^## (S\d{2}) /gm)].map((m) => m[1])
+  assert.deepEqual(heads, Array.from({ length: 15 }, (_, i) => `S${String(i + 1).padStart(2, '0')}`),
+    'S01–S15 必须逐个有独立章节，缺项或乱序都算缺陷')
+})
+
+test('ID 前缀表登记了所有在用的前缀（含 EVIDENCE/GLOSS/IV/CONTRACT/WF）', () => {
+  const ap = normalize(fs.readFileSync(
+    path.join(repoRoot, '.claude/skills/etp-awf-workflow/references/artifact-protocol.md'), 'utf8'))
+  for (const p of ['EVIDENCE-NNN', 'GLOSS-NNN', 'IV-NNN', 'CONTRACT-NNN', 'WF-NNN']) {
+    assert.ok(ap.includes(p), `ID 前缀表缺少 ${p}`)
+  }
+  assert.ok(!/`EVD-/.test(ap.replace(/`EVD-` 是历史别名/g, '')),
+    'artifact-protocol 不得再以 EVD- 作为正式前缀')
+})
+
 test('配置根不硬编码业务内容（CF-1：无具体表名/字段名/平台类名）', () => {
   const cfg = parseYaml(configSrc)
   // 值里允许出现路径与键名，但不允许出现具体业务标识

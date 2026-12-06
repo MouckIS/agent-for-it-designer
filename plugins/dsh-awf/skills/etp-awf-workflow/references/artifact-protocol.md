@@ -93,13 +93,16 @@ docs/awf/
 | --- | --- | --- |
 | `US-YYYY-NNN` | 需求 | 输入 |
 | `BATCH-NNN` / `CONFLICT-NNN` | US 批次 / 批次内冲突 | A0 |
-| `BASE-NNN` / `WT-NNN` | 分析基线 / 工作树 | 人工提供，A0 登记 |
+| `BASE-NNN` / `WT-NNN` / `WF-NNN` | 分析基线 / 工作树 / 工作流实例（`workflow-manifest.yaml` 的 `id`） | 人工提供，A0 登记（`WF` 由 A0 生成） |
 | `SRC-NNN` / `BLK-NNN` / `ASSET-NNN` / `GAP-NNN` | 来源 / 内容块 / 附件 / 获取缺口 | A1 |
-| `R-NNN` / `AC-NNN` / `OQ-NNN` / `DEC-NNN` | 规则 / 验收标准 / 待澄清问题 / 需求决策 | A2（`DEC` 由 A2 + G1） |
-| `IMPACT-NNN` / `EVIDENCE-NNN` | 影响触点 / 证据 | A3 |
+| `R-NNN` / `AC-NNN` / `OQ-NNN` / `DEC-NNN` / `GLOSS-NNN` | 规则 / 验收标准 / 待澄清问题 / 需求决策 / 术语表条目引用 | A2（`DEC` 由 A2 + G1；`GLOSS` 指向 `docs/knowledge/etp/glossary.md`，只引用不新建） |
+| `IMPACT-NNN` / `CONTRACT-NNN` / `EVIDENCE-NNN` | 影响触点 / 契约触点 / 证据 | A3 |
 | `ADR-NNN` / `DESIGN-NNN` / `FILE-NNN` / `CHK-NNN` | 技术决策 / 设计项 / 文件变更 / 检查项结论 | A4 |
-| `CE-NN` / `AE-NN` / `C-NN` / `S|D|I-NN` | 核心要素 / 模糊要素 / 检查规则 / 检查项 | 只引用，不新建 |
+| `CE-NN` / `AE-NN` / `C-NN` / `S|D|I-NN` | 核心要素 / 模糊要素 / 检查规则 / 检查项 | 只引用，不新建（**两位数**，如 `S01`/`D01`/`I01`） |
 | `REVIEW-NNN` / `REV-NNN` / `COND-NNN` | 评审问题 / 修订指令 / 条件 | A5 |
+| `IV-NNN` | A5 独立复核的差异发现（`independent_verification.findings[]`） | A5；需回流时另起 `REVIEW-NNN` 进 `issues[]` |
+
+> **ID 只有这一张表**。出现表外前缀视为格式缺陷（八步校验第 2 步 `fail`）。证据一律用 `EVIDENCE-NNN`，`EVD-` 是历史别名，不得在新产物中出现。
 
 ## 4. 公共头字段
 
@@ -628,20 +631,31 @@ review:
   coverage: {requirement_coverage: complete, impact_coverage: complete, design_coverage: complete, recomputed: true}
   checklist: {skill_version: v1, total: 42, executed: 42, failed_items: []}
   independent_verification:
-    queries: 14                # L1 语义检索次数（下限 10）
-    graph_queries: 4           # L2（下限 3）
-    dbx_queries: 1             # R1（可用时下限 1）
-    logpoint_queries: 1        # R2（可用时下限 1）
-    findings:
-      - {target: IMPACT-001, method: ide_find_references, result: 一致, detail: 5 个引用方，A3 列了 5 个}
-      - {target: IMPACT-007, method: ide_call_hierarchy, result: 缺失, detail: A3 漏了 2 个跨模块调用}
+    budget: {l1_required: 10, l2_required: 3, r1_required: 1, r2_required: 1}  # 本模式声明的下限
+    actual: {l1: 14, l2: 4, r1: 1, r2: 1}                                       # 实际次数，逐级不得低于 budget
+    queries:                                                                    # 逐条检索记录（数组，不是计数）
+      - {level: L1, tool: ide_find_references, term: "<检索词>", result_count: 5, note: ""}
+    findings:                                                                   # 独立复核发现的差异，IV-NNN
+      - {id: IV-001, target: IMPACT-001, method: ide_find_references, result: 一致, detail: 5 个引用方，A3 列了 5 个, evidence: []}
+      - {id: IV-002, target: IMPACT-007, method: ide_call_hierarchy, result: 缺失, detail: A3 漏了 2 个跨模块调用, evidence: [".../DeclarationService.java:118"]}
     missed_impacts: [IMPACT-007]
+    degraded: [{level: L2, reason: 图谱不可用, impact_on_confidence: ""}]
     saas: {passed: true, items: []}
   cross_us: {checked: true, conflicts: []}
   round: 1
 ```
 
 `independent_verification` 是硬性字段：没有这些数字，「独立复核」就会退化成一句话，C15 判 `fail`。
+
+**字段纪律**（A5 代理、`/etp-awf-review`、controller 三处必须一致，不得各写一套）：
+
+| 字段 | 类型 | 含义 |
+| --- | --- | --- |
+| `budget` | 对象 | 本模式的检索下限（`iterative` 与 `final` 相同；`T1` 的 A5 配额减半见 `change_tier` 表） |
+| `actual` | 对象 | 实际执行次数；任一级低于 `budget` 即 C15 `fail` |
+| `queries` | **数组** | 每条含 `level` / `tool` / `term` / `result_count`；「做了独立复核」这句话不算证据 |
+| `findings` | 数组 | 每条 `{id: IV-NNN, target, method, result, detail, evidence[]}`；差异需转成评审问题时另起 `REVIEW-NNN` 进 `issues[]` |
+| `degraded` | 数组 | 通道不可用的降级登记，三项（`level` / `reason` / `impact_on_confidence`）必须齐备（C15） |
 
 ## 20. 双产物与人工修改
 
