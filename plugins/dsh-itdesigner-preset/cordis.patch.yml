@@ -9,7 +9,7 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: itdesigner
-        name: IT 方案设计师（V3）
+        name: ETP 方案设计师
         description: >-
           面向约 10 年存量 Spring Boot SaaS 系统的技术方案设计 Agent：
           US 需求澄清、代码影响分析、技术设计、独立评审、人工审批门禁、
