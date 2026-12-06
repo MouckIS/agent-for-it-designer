@@ -1,6 +1,8 @@
 # 技术方案设计工作流（AWF）
 
-本仓库用 Claude Code 的多 Agent 能力，把「US 获取 → 需求澄清 → 代码影响分析 → 技术设计 → 独立评审 → 正式交付」标准化为一条可追溯、可中断、可回流的流程。**设计依据：`Agent技术方案设计-最终版-V1.md`**；本章只写约束与清单，不重复设计论证。
+本仓库通过 Claude Code 的多 Agent 能力运行 AWF，把「US 获取 → 需求澄清 → 代码影响分析 → 技术设计 → 独立评审 → 正式交付」标准化为一条可追溯、可中断、可回流的流程。
+
+**本文件服务于在被分析的存量系统仓库中运行本工作流的场景**，不描述工作流自身的开发。工作流资产在 `.claude/`（工作流脚本、子代理、技能、命令），产物在 `docs/awf/<US-ID>/`，被分析的业务代码在独立工作树里且**只读**。
 
 必读：
 
@@ -57,10 +59,10 @@
 | 模式 | 人的介入 | 门禁 | 产物 |
 | --- | --- | --- | --- |
 | `quick` | 无 | 不进 G1/G2/G3，记 `approval_status: AUTO_SKIPPED`（**含义是「未评审」**） | 全 `DRAFT`，**禁交付**；缺口进 ART-49 |
-| `iterative`（默认） | 只裁核心要素 CE-01…CE-09 | 进 G1/G2/G3 | `VALID`，可交付 |
+| `iterative` | 只裁核心要素 CE-01…CE-09 | 进 G1/G2/G3 | `VALID`，可交付 |
 | `final` | 全部模糊要素 AE-01…AE-09 | 进 G1/G2/G3，全审 | `VALID`，G3 后冻结 |
 
-`change_tier`（T0/T1/T2）只决定分析深度；**两个维度都只能升级不能降级**。
+`verify_mode` **没有默认值**，由人在 `/etp-awf-start --verify` 每次显式给出，缺失即拒绝启动。`change_tier`（T0/T1/T2）只决定分析深度，可由 `--tier` 指定，缺省取配置根 `defaults.change_tier`（T1）；**两个维度都只能升级不能降级**。
 
 ## 硬性规则
 
@@ -97,6 +99,6 @@
 
 `docs/awf/<US-ID>/` 下 `00-workflow` … `05-review`；批次另有 `docs/awf/portfolio.yaml`（ART-04）。结构见 `.claude/skills/etp-awf-workflow/references/artifact-protocol.md`。
 
-新增产物（相对旧版）：**ART-45** `04-design/schema/schema.sql`(+`rollback.sql`)、**ART-46** `04-design/data-design.md`、**ART-47** `04-design/contracts/api-spec.md`、**ART-48** `04-design/contracts/mq-spec.md`、**ART-49** `00-workflow/omissions.md`（`quick` 必产）。
+按适用性产出的专项产物：**ART-45** `04-design/schema/schema.sql`(+`rollback.sql`)、**ART-46** `04-design/data-design.md`、**ART-47** `04-design/contracts/api-spec.md`、**ART-48** `04-design/contracts/mq-spec.md`、**ART-49** `00-workflow/omissions.md`（`quick` 必产）。不适用时必须在产物里写明不适用理由，不能靠「文件不存在」蒙混。
 
-状态以 `00-workflow/workflow-manifest.yaml` 为唯一事实来源；状态集、C 规则、产物路径的唯一事实源是 `orchestration-rules.md` 与 `artifact-protocol.md`，其它位置只能引用，由 `tests/awf-workflow.test.mjs` 断言一致。
+状态以 `00-workflow/workflow-manifest.yaml` 为唯一事实来源；状态集、C 规则、产物路径的唯一事实源是 `orchestration-rules.md` 与 `artifact-protocol.md`，**其它位置只能引用，不得复写第二份定义**。

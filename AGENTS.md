@@ -1,17 +1,17 @@
 # Agent 入口
 
-本仓库是「财经云 ETP 关联交易」技术方案设计工作流（AWF）的**资产仓库**：`.claude/` 下存放工作流脚本、子代理、技能与命令，`docs/` 下按 US 存放分析产物。
+本文件是 **AWF 技术方案设计工作流在目标系统仓库中运行**时各级代理的第一入口。它所在的仓库是**被分析的目标系统**（财经云 ETP 关联交易），不是工作流本身。
 
-- 入口约定：`CLAUDE.md`
+- **第 1 章（L0 财经云架构）与第 2 章（L1 ETP 边界）是流程的先验知识**：缺失或 `content_hash` 与基线不一致时，工作流停在 `CREATED`，不得开始 A1（C12）
+- **第 3 章（检索纪律）对任何在本仓库工作的会话与子代理生效**，不只是 AWF 流程
+- 入口约定与流程约束：同目录 `CLAUDE.md`
 - **配置根：`.claude/awf-config.yaml`** —— 模板、知识、规范、检查项、运行时模板的路径与默认值都登记在这里；新增或修改文件位置只改它
-- 可执行编排：`.claude/workflows/awf.js`（单 US，`{name:"awf"}`）、`.claude/workflows/awf-batch.js`（多 US 批次调度，`{name:"awf-batch"}`）
+- 可执行编排：`.claude/workflows/awf.js`（单 US）、`.claude/workflows/awf-batch.js`（多 US 批次）
 - 流程规则：`.claude/skills/etp-awf-workflow/references/orchestration-rules.md`
-- 子代理：`.claude/agents/`（etp-awf-controller / etp-requirement-collector / etp-requirement-analyst / etp-impact-analyst / etp-technical-designer / etp-design-reviewer）
-- 技能：`.claude/skills/`（见 `CLAUDE.md` 的技能表）
-- 命令：`.claude/commands/etp-awf-*.md`
-- 使用说明：`USAGE.md`；设计依据：`Agent技术方案设计-最终版-V1.md`
 
-开始：`/etp-awf-start <US-ID> [US 链接或文件路径] --verify <quick|iterative|final> --worktree <工作树路径>`（基线须由人提供），然后 `/etp-awf-run`。
+开始：`/etp-awf-start <US-ID> [US 链接或文件路径] --verify <quick|iterative|final> [--tier <T0|T1|T2>] --worktree <工作树路径>`（基线须由人提供），然后 `/etp-awf-run`。
+
+产物写回本仓库 `docs/awf/<US-ID>/`；被分析的代码基线在 `--worktree` 指向的独立工作树里，**只读**，工作流不改业务代码。
 
 ---
 
