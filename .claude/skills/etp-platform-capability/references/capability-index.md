@@ -14,7 +14,7 @@
 2. **不得编造类名**。`detect_keywords[]` 里出现的标识符是**检索建议**（用于 `ide_find_symbol`/`ide_search_text`/`rg` 的第一轮试探），不是"已核实的 API"。核实前不得在 A3/A4/A5 产物里把它当作 `entry_point` 证据。
 3. **只信任基线 commit**。核实到的入口必须能复核到 `path:line`，并按 §2.3 标注来源等级（官方文档 / 二方包源码 / 本产品既有实现）。既有实现只能引用为"现状如此，非推荐做法"。
 4. **一条能力一个 ID**，不复用、不重编号。拆分与合并只允许新增 ID 并把旧 ID 置 `deprecated`。
-5. **能力目录是基线产物**。`version` 与 `content_hash` 进入 ART-01 `platform_capabilities`；目录变化触发定向重跑（设计文档 §10.4）。
+5. **能力目录是基线产物**。`version` 与 `content_hash` 进入 ART-01 `platform_capabilities`；目录变化触发定向重跑（设计文档 §10.3）。
 
 ### 1.2 判定"能力被使用"的最低证据
 
@@ -58,7 +58,7 @@
 | `trap` | 常见误用 + 历史故障形态 | 绕过封装导致消息丢失 | "小心" |
 | `evidence_source` | 依据；未核实写 `待补（来源：…）` | `his-starter-mq/docs/tx-message.md:12` | `经验` |
 
-`constraints[]` 是 A4 复用判定的判据：设计若违反任一约束，必须产出 ADR 并在 ART-40 `framework_deviations[]` 登记，由 G3 架构师签 `waiver_ref`（设计文档 §9.5、CE-08）。
+`constraints[]` 是 A4 复用判定的判据：设计若违反任一约束，必须产出 ADR 并在 ART-40 `framework_deviations[]` 登记，由 G3 架构师签 `waiver_ref`（设计文档 §9.4 门禁、CE-08）。
 
 ---
 
@@ -93,7 +93,7 @@
 
 ## 4. 条目状态（`effective_from` / `deprecated`）
 
-设计文档 §2.3 要求能力条目带时效，C12 校验"未引用已废弃条目"。上表不占列，状态登记在此：
+设计文档 §3.2 要求能力条目带时效，C12 校验"未引用已废弃条目"。上表不占列，状态登记在此：
 
 | capability_id | effective_from | status | deprecated_at | 替代条目 | 备注 |
 | --- | --- | --- | --- | --- | --- |
@@ -102,7 +102,7 @@
 规则：
 
 - `status ∈ {pending_verification, active, deprecated}`。`pending_verification` 的条目**可以用作检索线索，不可用作复用判定的依据**。
-- 引用 `deprecated` 条目时必须在产物中显式标注，并按 `HIGH` 风险处理（设计文档 §2.3）。
+- 引用 `deprecated` 条目时必须在产物中显式标注，并按 `HIGH` 风险处理（设计文档 §3.2）。
 - 状态变更必须同时更新 ART-01 `platform_capabilities.version` 与 `content_hash`。
 
 ---

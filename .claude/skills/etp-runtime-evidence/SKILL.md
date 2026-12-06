@@ -77,6 +77,6 @@ description: 运行时证据四通道（R1 数据库只读 dbx、R2 JVM 实值 i
 
 ## 7. A5 独立复核的额外要求
 
-A5 取运行时证据时必须满足独立检索预算（设计文档 §6.6「A5 独立评审」）：`dbx` 只读 ≥1 次（若 R1 可用）、`ij-debugger` logpoint ≥1 次（若 R2 可用）。检索清单、检索词、命中结果写进 ART-50 `independent_verification.findings[]`，**不得复用 A3 的检索结果**。
+A5 取运行时证据时必须满足独立检索预算（设计文档 §7.6「A5 独立评审」）：`dbx` 只读 ≥1 次（若 R1 可用）、`ij-debugger` logpoint ≥1 次（若 R2 可用）。检索清单、检索词、命中结果写进 ART-50 `independent_verification.findings[]`，**不得复用 A3 的检索结果**。
 
 A5 复核 R3/R4 证据时，第一步是核对该 `capability_id` 是否在 `platform-query.md` 已登记；未登记的证据直接判 `reference_unverified`，不得采信。

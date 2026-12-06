@@ -19,7 +19,7 @@ sha256sum .claude/skills/etp-platform-capability/references/capability-index.md 
 git log --oneline -1 -- .claude/skills/               # skills 版本线索
 ```
 
-判定变化类型（§10.3 的 12 类，`Agent技术方案设计-最终版V1.md` §10.3）：
+判定变化类型（类别清单的唯一事实源是 `.claude/skills/etp-awf-workflow/references/orchestration-rules.md` §4：12 类 + 3 类补充）：
 
 | 变化 | 类型 | 失效范围 | 重跑 | 重开门禁 |
 | --- | --- | --- | --- | --- |

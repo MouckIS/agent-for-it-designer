@@ -75,12 +75,12 @@ platform_capability_usage:
 | 可观测性：日志字段、MDC/traceId、指标、告警、审计 | `references/observability.md` |
 | 能力全表、待补清单、条目状态、R3/R4 登记前提 | `references/capability-index.md` |
 
-## 6. 使用规则（设计文档 §2.2 四条，逐条落地）
+## 6. 使用规则（设计文档 §8.3 四条，逐条落地）
 
 1. **A3 判定"某能力被使用"必须给出封装入口证据**（`file:line` 或 `graph:<node>`），不能只写"用了 MQ"。合格形态见 `capability-index.md` §1.2；不合格即视为未证据化，A5 可判 `ISSUE`。
-2. **A4 若设计的方案绕过封装入口**，必须同时产出 ADR 并在 ART-40 `framework_deviations[]` 登记，由 G3 架构师签 `waiver_ref`（§9.5）。没有 `waiver_ref` 的偏差是 CE-08 阻断项。
+2. **A4 若设计的方案绕过封装入口**，必须同时产出 ADR 并在 ART-40 `framework_deviations[]` 登记，由 G3 架构师签 `waiver_ref`（设计文档 §9.4）。没有 `waiver_ref` 的偏差是 CE-08 阻断项。
 3. **A5 评审时用 `detect_keywords[]` 独立检索一次**，核对 A3 是否漏了同能力的其它用法。这是 A5 独立性的具体落法之一；检索词与命中必须落 `path:line`。
-4. **能力目录本身纳入分析基线**（`platform_capabilities` 项），版本变化触发定向重跑（§10.4）。目录 `content_hash` 与磁盘不一致时，A0 不得推进。
+4. **能力目录本身纳入分析基线**（`platform_capabilities` 项），版本变化触发定向重跑（设计文档 §10.3）。目录 `content_hash` 与磁盘不一致时，A0 不得推进。
 
 ## 7. 硬性纪律
 

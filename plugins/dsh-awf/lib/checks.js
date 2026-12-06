@@ -1,6 +1,6 @@
 /**
  * The C rules (C01–C24) — C01–C16 from gates-and-checks.md, C17–C20 added by
- * the final design (§9.4), and C21–C24 the rules formerly numbered C17–C20.
+ * the final design (§9.3), and C21–C24 the rules formerly numbered C17–C20.
  *
  * Each rule is a pure function of the artifacts on disk plus the workflow
  * manifest, so the same rule can gate a gate, gate a stage verification and be
@@ -407,7 +407,7 @@ function checkC12(ctx) {
     if (baseline === undefined) problems.push('缺 analysis-baseline.yaml')
     else if (confirmed !== true) problems.push('基线未确认')
   }
-  // 工作树是硬前提：每 US 一棵，HEAD 必须等于 base_commit（final design §5.3）。
+  // 工作树是硬前提：每 US 一棵，HEAD 必须等于 base_commit（final design §6.3）。
   const worktree = at(baseline, 'baseline', 'worktree')
   if (worktree === undefined) {
     problems.push('基线缺 worktree 段：每个 US 必须在当前分支创建独立工作树')
@@ -522,7 +522,7 @@ function checkC16(ctx) {
   return result('C16', PASS, `${conflicts.length} 处跨 US 重叠已登记`)
 }
 
-// ── C17–C20: the four rules added by final design §9.4 ──────────────────────
+// ── C17–C20: the four rules added by final design §9.3 ──────────────────────
 
 /** The nine core elements of final design §4.3. */
 const CORE_ELEMENTS = ['CE-01', 'CE-02', 'CE-03', 'CE-04', 'CE-05', 'CE-06', 'CE-07', 'CE-08', 'CE-09']
@@ -602,7 +602,7 @@ async function checkC18(ctx) {
   return result('C18', PASS, `ART-49 已记录 ${records.length} 条未闭合要素`)
 }
 
-/** The risk rule table of final design §9.3, as ordered levels. */
+/** The risk rule table of final design §9.2, as ordered levels. */
 const RISK_LEVELS = ['INFO', 'LOW', 'MEDIUM', 'HIGH', 'BLOCKER']
 const RULE_LEVEL = {
   'S01': 'BLOCKER', 'S02': 'BLOCKER', 'S03': 'BLOCKER', 'S06': 'BLOCKER',

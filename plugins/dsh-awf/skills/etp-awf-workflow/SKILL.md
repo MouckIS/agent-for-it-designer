@@ -76,11 +76,13 @@ A0 分三层：决策层 `awf.js`（路由与停点）、执行层 `etp-awf-cont
 - **知识层强制阅读**：L0 `AGENTS.md` 第 1 章（财经云架构）→ L1 第 2 章 + `docs/knowledge/etp/**` → L2 `docs/knowledge/modules/<module>.md`。缺失或哈希不一致即停 `CREATED`，不得开始 A1；每阶段产物写 `platform_context_ref`（含 `content_hash`）。
 - **运行时证据四通道**：R1 `dbx` 只读、R2 `ij-debugger` logpoint、R3 `etp-platform-capability` 登记的中间件入口、R4 已登记可观测入口。**未登记即不可用**，不得即席尝试；不可用写 `needs_runtime_confirm`/`evidence_gap`，必要时进 `WAITING_RUNTIME_EVIDENCE`。
 - **工作树前提**：每 US 在被测代码仓库建独立工作树（`awf/<US-ID>`），`worktree.head_commit == base_commit` 是硬前提，A3/A4/A5 首次 L1 前必须 `ide_open_project`。产物写回本仓库 `docs/awf/<US-ID>/`。
+- **约定配置**：模板、知识、规范、检查项、运行时模板的路径都登记在 `.claude/awf-config.yaml`，各阶段按该表的键取路径，**不在 prompt 里硬编码文件路径**。要加一条检查项或换一版模板，改登记的文件即可，不改代码。
 
 ## 快速索引
 
 | 需要什么 | 读哪里 |
 | --- | --- |
+| **某个文件/模板/检查项在哪、默认值是多少** | **`.claude/awf-config.yaml`（配置根，唯一事实源；其它位置的路径都是引用）** |
 | 17 状态的语义、必备产物、退出条件、恢复方式 | `references/state-machine.md` |
 | G1/G2/G3 模式分支、C01–C24、CE/AE 判定表、S/D/I 索引、DoD | `references/gates-and-checks.md` |
 | 目录、ART 清单、字段、ID、版本、证据写法、失效与冻结 | `references/artifact-protocol.md` |

@@ -114,7 +114,7 @@ sha256sum AGENTS.md          # 用于 platform_context 的 content_hash（按章
 
 ### analysis-baseline.yaml（ART-01）
 
-按 `artifact-protocol.md` 与 `Agent技术方案设计-最终版V1.md` §5.3 的字段，至少包含：
+按 `artifact-protocol.md` §6 的字段，至少包含：
 
 ```yaml
 baseline:
