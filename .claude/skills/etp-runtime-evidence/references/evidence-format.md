@@ -32,7 +32,7 @@
 
 | 字段 | 必填 | 取值 | 说明 |
 | --- | --- | --- | --- |
-| `evidence_id` | 是 | `EVD-NNN` | 产物内唯一 |
+| `evidence_id` | 是 | `EVIDENCE-NNN` | 产物内唯一 |
 | `channel` | 是 | `R1` / `R2` / `R3` / `R4` | 四通道之一 |
 | `evidence_type` | 是 | `runtime_proven` | 运行时证据的类型值 |
 | `reference` | 是 | 上表写法 | 必须可解析 |
@@ -48,7 +48,7 @@
 示例：
 
 ```yaml
-- evidence_id: EVD-014
+- evidence_id: EVIDENCE-014
   channel: R1
   evidence_type: runtime_proven
   reference: runtime:dbx/etp_dev_readonly/a3f19c2b8e41@3

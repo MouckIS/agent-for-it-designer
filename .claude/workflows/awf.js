@@ -27,7 +27,7 @@ export const meta = {
 // 输入 args：
 //   usId        必填，US 标识（如 US-2026-001）
 //   usRef       可选，US 平台链接或本地文件路径，透传给 A1
-//   verifyMode  可选，quick | iterative | final；缺省时读 manifest 的 verify_mode，再缺省按 iterative
+//   verifyMode  必填，quick | iterative | final；缺失时读 manifest 的 verify_mode，仍缺失即拒绝启动（不默认）
 //   worktree    可选，本 US 的代码工作树绝对路径；缺省时读 analysis-baseline.yaml 的 worktree.path
 //   mode        兼容旧调用：final 等价 verifyMode=final，draft 等价 quick（仅作产物标记，不回退门禁语义）
 //   maxActions  可选，本轮最多执行几个阶段动作，默认 8，上限 20
@@ -66,6 +66,17 @@ const normalizeVerifyMode = (raw) => {
 }
 
 const ARG_VERIFY_MODE = normalizeVerifyMode(A.verifyMode) || normalizeVerifyMode(A.mode)
+
+const CHANGE_TIERS = ['T0', 'T1', 'T2']
+
+const normalizeChangeTier = (raw) => {
+  if (typeof raw !== 'string') return null
+  const v = raw.trim().toUpperCase()
+  return CHANGE_TIERS.includes(v) ? v : null
+}
+
+// change_tier 有内建默认值（T1），与 verify_mode 不同：它不决定「谁裁」，只决定分析深度
+const ARG_CHANGE_TIER = normalizeChangeTier(A.changeTier) || normalizeChangeTier(A.tier)
 const US_REF = typeof A.usRef === 'string' ? A.usRef : null
 const ARG_WORKTREE = typeof A.worktree === 'string' && A.worktree.trim() ? A.worktree.trim() : null
 const DRY_RUN = A.dryRun === true
@@ -224,6 +235,7 @@ const PREFLIGHT_SCHEMA = {
     repoRoot: { type: 'string' },
     usId: { type: 'string' },
     verifyMode: { enum: ['quick', 'iterative', 'final'] },
+    changeTier: { enum: ['T0', 'T1', 'T2'] },
     state: { type: 'string' },
     nextStage: { type: 'string' },
     worktree: {
@@ -238,7 +250,7 @@ const PREFLIGHT_SCHEMA = {
       },
     },
     runtimeChannels: { type: 'string' },
-    knowledgeLayer: { type: 'string' },
+    platformContext: { type: 'string' },  // L0/L1 章节与 content_hash，与基线 platform_context 同名
     artifacts: {
       type: 'array',
       items: {
@@ -388,7 +400,9 @@ const ctx = {
   root: '',
   workdir: '',
   usId: US_ID,
-  verifyMode: ARG_VERIFY_MODE || 'iterative',
+  verifyMode: ARG_VERIFY_MODE,
+  // change_tier 有默认值：缺省取配置根 defaults.change_tier（内建 T1），由人可在 /etp-awf-start --tier 覆盖
+  changeTier: ARG_CHANGE_TIER || 'T1',
   worktree: ARG_WORKTREE || '',
   baseline: {},
   artifacts: [],
@@ -411,6 +425,7 @@ const baseResult = () => ({
   usId: US_ID,
   mode: ctx.verifyMode,
   verifyMode: ctx.verifyMode,
+  changeTier: ctx.changeTier,
   worktree: ctx.worktree || null,
   workdir: ctx.workdir,
   artifacts: ctx.artifacts,
@@ -471,7 +486,7 @@ const briefBaseline = () => {
     `- repository: ${b.repository || '未提供'}`,
     `- worktree（本 US 的代码基线，检索与读源码只认这棵树）: ${ctx.worktree || '未提供'}`,
     `- knowledge_graph: ${b.knowledgeGraph || '未提供'}`,
-    `- knowledge_layer（AGENTS.md 的 L0 财经云架构 / L1 ETP 边界 / L2 模块文档）: ${b.knowledgeLayer || '未提供'}`,
+    `- platform_context（AGENTS.md 的 L0 财经云架构 / L1 ETP 边界 / L2 模块文档，含 content_hash）: ${b.platformContext || '未提供'}`,
     `- documentation: ${b.documentation || '未提供'}`,
     `- platform_capabilities: ${b.platformCapabilities || '未提供'}`,
     `- runtime_channels（R1 dbx / R2 ij-debugger / R3 平台数据 / R4 可观测）: ${b.runtimeChannels || '未提供'}`,
@@ -500,6 +515,29 @@ const MODE_NOTE = {
 
 const briefVerifyMode = () => (MODE_NOTE[ctx.verifyMode] || MODE_NOTE.iterative).join('\n')
 
+// change_tier 决定「分析做多深」；判定表见 gates-and-checks.md §0.1，这里只给子代理当前等级的深度
+const TIER_NOTE = {
+  T0: [
+    '## 本 US 的分析深度：T0（配置/文案级）',
+    '- 最小触点清单即可，不要为「覆盖全」去扩大检索范围。',
+    '- 不跑运行时通道（R1–R4 视为未启用），除非你发现涉及契约/数据/权限/租户。',
+    '- 一旦发现涉及对外契约、DB Schema、权限模型、多租户隔离、计费与申报口径，立即在 change_tier_hits[] 上报（{proposed, rule_code, basis, evidence_refs}），由 controller 升到 T1/T2，不得停在 T0。',
+  ],
+  T1: [
+    '## 本 US 的分析深度：T1（单模块逻辑，默认）',
+    '- 按标准深度执行本阶段全部检查项。',
+    '- A5 的独立检索配额减半：L1 ≥5、L2 ≥2，R1/R2 可用时各 ≥1。',
+  ],
+  T2: [
+    '## 本 US 的分析深度：T2（契约/数据/权限/租户级）',
+    '- A3 必须给四通道（R1–R4）的使用记录或 needs_runtime_confirm，缺任一条即 C15/C19 fail。',
+    '- A4 必须产数据与契约专章（ART-45/46 或 ART-47/48），缺即 G2/G3 阻断。',
+    '- A5 全量独立检索：L1 ≥10、L2 ≥3、R1/R2 可用时各 ≥1。',
+  ],
+}
+
+const briefChangeTier = () => (TIER_NOTE[ctx.changeTier] || TIER_NOTE.T1).join('\n')
+
 const briefCommon = () => {
   const L = []
   L.push('## 硬约束')
@@ -513,6 +551,8 @@ const briefCommon = () => {
   L.push('- 不写业务代码，不改仓库实现。')
   L.push('')
   L.push(briefVerifyMode())
+  L.push('')
+  L.push(briefChangeTier())
   L.push('')
   L.push('## 返回')
   L.push('只返回 schema 约束的结构化结果，不要写给人看的散文。files[] 列出你实际写出的每个文件路径（相对工作目录）。')
@@ -689,9 +729,9 @@ const buildPreflightPrompt = () => {
   L.push('')
   L.push('## 要做的事')
   L.push('1. 用 Bash 求仓库根目录绝对路径（pwd，必要时 git rev-parse --show-toplevel），写入 repoRoot。')
-  L.push(`2. 读 docs/awf/${US_ID}/00-workflow/workflow-manifest.yaml，取 status、verify_mode、current_stage、review_rounds、approvals、stale、blocked_reasons。status 以 manifest 为唯一事实来源，不得推断。`)
+  L.push(`2. 读 docs/awf/${US_ID}/00-workflow/workflow-manifest.yaml，取 status、verify_mode、change_tier、current_stage、review_rounds、approvals、stale、blocked_reasons。status 以 manifest 为唯一事实来源，不得推断；change_tier 同理，缺失时写「未提供」。`)
   L.push('3. 读 artifact-manifest.yaml，列出已登记 bundle（stage、bundleId、version、status）。')
-  L.push('4. 读 analysis-baseline.yaml，压成单行字符串：repository / knowledge_graph / knowledge_layer（platform_context 的 L0/L1 章节与 hashes）/ documentation / platform_capabilities / runtime_channels / worktree / skills；缺失项写「未提供」。verifyMode 取 manifest 的 verify_mode，缺失时用调用参数，再缺失按 iterative。')
+  L.push('4. 读 analysis-baseline.yaml，压成单行字符串：repository / knowledge_graph / platform_context（L0/L1 章节与 hashes）/ documentation / platform_capabilities / runtime_channels / worktree / skills；缺失项写「未提供」。verifyMode 取 manifest 的 verify_mode，缺失时用调用参数；**两者都缺失时不得默认，原样写「未提供」并由 A0 拒绝启动**。')
   L.push('5. 工作树校验（硬前提，不满足就得停下）：读 baseline.worktree.path，用 Bash 跑 `git -C <worktree.path> rev-parse HEAD` 与 `git worktree list`。检查路径存在、在 worktree list 中、head_commit == base_commit。把结果写进 worktree{path,branch,baseCommit,headCommit,headMatches,ideOpened}；headMatches=false 时 state 记 CREATED 且 stop.stop=true，reason 写明「工作树 HEAD 与 base_commit 不一致」。')
   L.push('6. 知识层校验：AGENTS.md 的 L0（财经云系统架构）/ L1（ETP 关联交易）两章是否存在且 content_hash 与基线一致；缺失或哈希不一致时 state 记 CREATED 且 stop.stop=true，reason 写明缺哪一章。')
   L.push('7. 检查目录是否存在：docs/awf/<US-ID>/{00-workflow,01-source,02-requirement,03-impact,04-design,05-review}。缺目录或没有 workflow-manifest.yaml 时 state 记 CREATED 并在 stop.reason 写明缺什么。')
@@ -804,7 +844,16 @@ if (!pre) {
 
 ctx.root = (pre.repoRoot || '').trim() || '.'
 ctx.workdir = `docs/awf/${US_ID}`
-ctx.verifyMode = ARG_VERIFY_MODE || normalizeVerifyMode(pre.verifyMode) || 'iterative'
+ctx.verifyMode = ARG_VERIFY_MODE || normalizeVerifyMode(pre.verifyMode)
+// 无默认值：baseResult() 已带出的 verifyMode 必须是三值之一，缺失即拒绝推进
+if (!ctx.verifyMode) {
+  return failResult(
+    `verify_mode 缺失：调用参数未给，analysis-baseline.yaml 与 workflow-manifest.yaml 里也没有合法值。` +
+      `按 /etp-awf-start 的约定，verify_mode 必须由人每次显式给出（quick | iterative | final），缺失即拒绝启动、不按默认推进`
+  )
+}
+// change_tier：调用参数 > manifest（唯一事实源）> 配置根默认 T1
+ctx.changeTier = ARG_CHANGE_TIER || normalizeChangeTier(pre.changeTier) || 'T1'
 ctx.worktree = ARG_WORKTREE || (pre.worktree && pre.worktree.path ? pre.worktree.path : '')
 ctx.baseline = pre.baseline || {}
 ctx.artifacts = pre.artifacts || []
@@ -814,7 +863,7 @@ ctx.state = (pre.state || '').trim()
 push({
   stage: 'A0',
   phase: 'Preflight',
-  detail: `state=${ctx.state}，verifyMode=${ctx.verifyMode}，worktree=${ctx.worktree || '未提供'}，已登记产物 ${ctx.artifacts.length} 个`,
+  detail: `state=${ctx.state}，verifyMode=${ctx.verifyMode}，changeTier=${ctx.changeTier}，worktree=${ctx.worktree || '未提供'}，已登记产物 ${ctx.artifacts.length} 个`,
 })
 
 // 基线硬前提：工作树 HEAD 必须等于 base_commit，且 L0/L1 知识层必须存在（与 C12 一致）

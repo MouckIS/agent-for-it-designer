@@ -51,7 +51,7 @@ platform_capability_usage:
     bypassed: false                   # true = 直接用中间件原生 API
     bypass_evidence: null             # bypassed=true 时必填
     constraints_violated: []          # 违反的 constraints 条目
-    source_grade: docs | starter_source | existing_impl   # §2.3 来源等级
+    source_grade: docs | starter_source | existing_impl   # 来源等级，判定见 capability-index.md §1.4
     confidence: high | medium | low
 ```
 
@@ -85,7 +85,7 @@ platform_capability_usage:
 ## 7. 硬性纪律
 
 1. **不编造入口**。`capability-index.md` 中 `entry_point`/`module`/`constraints` 为 `待补` 的条目，只能作检索线索，不得作为"已复用/未复用"的依据；此时写 `needs_runtime_confirm`。
-2. **关键词是检索建议，不是 API 事实**。`detect_keywords[]` 用于第一轮试探；确认入口必须复核到 `path:line` 并标 `source_grade`。
+2. **关键词是检索建议，不是 API 事实**。`detect_keywords[]` 用于第一轮试探；确认入口必须复核到 `path:line` 并标 `source_grade`（三值定义见 `capability-index.md` §1.4，`existing_impl` 不得当推荐做法）。
 3. **区分"平台做的"和"业务做的"**。框架行为（如统一租户条件、统一鉴权）不写在业务代码里，不要算成业务逻辑；也不要因为业务代码没写就断言"没做隔离"。
 4. **只判能力，不写实现**。本技能不产出设计方案、不改代码；A4 的复用结论由 A4 自己写进 ART-40。
 5. **来源时效优先**。HIS 官方文档 > 二方包源码（基线 commit）> 本产品既有实现（"现状如此，非推荐做法"）> 工单复盘（只作 `trap`）> 口述（转 `human:<decision-id>`）。

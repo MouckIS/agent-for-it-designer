@@ -1,21 +1,22 @@
 ---
 description: 启动 AWF 工作流：登记并校验用户提供的人工基线，创建 US 工作树，初始化产物目录与 manifest。不建立基线，不做需求分析。
-argument-hint: <US-ID> [US 链接或文件路径] --verify <quick|iterative|final> --worktree <工作树路径>
+argument-hint: <US-ID> [US 链接或文件路径] --verify <quick|iterative|final> [--tier <T0|T1|T2>] --worktree <工作树路径>
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 
 # /etp-awf-start
 
-参数：`<US-ID> [US 链接或文件路径] --verify <quick|iterative|final> --worktree <路径>`
+参数：`<US-ID> [US 链接或文件路径] --verify <quick|iterative|final> [--tier <T0|T1|T2>] --worktree <路径>`
 
 - `US-ID` 必填。
 - 第二个位置参数可选：平台链接或本地文件路径；都缺时询问。
 - **`--verify` 必填**：`quick` | `iterative` | `final`。**缺失时询问，不得默认**（原来的 `mode` 默认 `final` 的做法作废）。
+- `--tier` 可选：`T0` | `T1` | `T2`，分析深度（判定表见 `gates-and-checks.md` §0.1）。缺省取配置根 `defaults.change_tier`（内建 `T1`）；**由人按判定表选，不由模型猜**。命中更高级条件时由 controller 升级并重跑受影响阶段，不得降级。
 - `--worktree` 可选：工作树路径；缺省用团队约定 `../etp-wt-<US-ID>`，但**必须与用户确认后**再创建。
 
 ## 1. 读取协议
 
-1. `.claude/workflows/awf.js`（可执行编排脚本，本命令不执行它，只对齐其产物约定与 `args`：`{usId, usRef, verifyMode, worktree, maxActions}`）
+1. `.claude/workflows/awf.js`（可执行编排脚本，本命令不执行它，只对齐其产物约定与 `args`：`{usId, usRef, verifyMode, changeTier, worktree, maxActions}`）
 2. `.claude/skills/etp-awf-workflow/SKILL.md` 与 `.claude/skills/etp-awf-workflow/references/artifact-protocol.md`、`.claude/skills/etp-awf-workflow/references/state-machine.md`、`.claude/skills/etp-awf-workflow/references/orchestration-rules.md`
 3. 仓库根 `AGENTS.md` 的第 1 章（L0 财经云系统架构）与第 2 章（L1 ETP 关联交易）——本命令只登记它们的哈希，不改内容
 
@@ -123,6 +124,7 @@ baseline:
   provided_by: human
   provided_at: <ISO8601>
   verify_mode: <quick|iterative|final>
+  change_tier: <T0|T1|T2>          # 分析深度；缺省取配置根 defaults.change_tier
   repository: {name, remote, base_branch, base_commit}
   worktree: {path, branch, head_commit, base_branch, created_at, created_by, ide_opened, worktree_list_verified}
   knowledge_graph: {provider, version, commit, lag_policy}
@@ -151,6 +153,7 @@ baseline:
 id: WF-001
 us_id: <US-ID>
 verify_mode: <quick|iterative|final>     # 必填；中途只能升级
+change_tier: <T0|T1|T2>                  # 缺省取配置根；命中更高条件由 controller 升级
 mode: <同上，兼容旧字段>
 portfolio_id: null
 status: BASELINE_CONFIRMED
