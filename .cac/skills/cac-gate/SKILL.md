@@ -1,6 +1,8 @@
 ---
 name: cac-gate
 description: AWF 人工门禁操作技能（仅主线程/A0 加载）。展示 G1/G2/G3 的阻断项与待决策项，记录实名审批结论并改状态。审批人必须是真实姓名；阻断项未清零时拒绝 APPROVED；插件绝不自动通过门禁。
+# A0 操作技能：写全局状态、记录门禁，只能由用户手动调用（/cac-awf:gate）
+disable-model-invocation: true
 ---
 
 # cac-gate · 人工门禁

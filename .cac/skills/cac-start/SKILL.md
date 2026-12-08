@@ -1,6 +1,8 @@
 ---
 name: cac-start
 description: AWF 启动操作技能（仅主线程/A0 加载）。登记人工提供的分析基线六项、初始化产物目录与 workflow-manifest.yaml、校验工作树 head==base 与 L0/L1 知识层。基线必须由人提供，插件绝不取当前 HEAD。
+# A0 操作技能：写全局状态、记录门禁，只能由用户手动调用（/cac-awf:start）
+disable-model-invocation: true
 ---
 
 # cac-start · 启动工作流

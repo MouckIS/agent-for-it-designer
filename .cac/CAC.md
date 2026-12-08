@@ -10,21 +10,28 @@
 ## 0. 一分钟上手
 
 ```text
+# 安装（详见 README.md）
+/plugin marketplace add <owner>/agent-for-it-designer
+/plugin install cac-awf --marketplace <owner>/agent-for-it-designer
+
 # 1. 启动（基线六项必须由人提供，run_mode 无默认值）
-cac-start US-2026-001 <US 链接或路径> --run-mode final --tier T1 --worktree /abs/path/wt
+/cac-awf:start US-2026-001 <US 链接或路径> --run-mode final --tier T1 --worktree /abs/path/wt
 
 # 2. 推进
-cac-run
+/cac-awf:run
 
 # 3. 到门禁后
-cac-gate G1          # 先预览阻断项与待决策项
-cac-gate G1 --decision APPROVED --approver 张工
+/cac-awf:gate G1          # 先预览阻断项与待决策项
+/cac-awf:gate G1 --decision APPROVED --approver 张工
 
 # 4. 查进度（只读）
-cac-status
+/cac-awf:status
 ```
 
 产物在 `docs/awf/<US-ID>/`。
+
+**六个操作技能带 `disable-model-invocation: true`**：模型不能自行触发，只有用户能用斜杠命令调用。
+它们写全局状态、记录人工门禁——模型能自己调 `gate` 就等于能给自己放行（P6）。
 
 ---
 
@@ -43,7 +50,10 @@ cac-status
 ## 2. 目录结构
 
 ```text
-.cac/
+.cac/                            # Claude Code 插件 cac-awf 的根目录
+├── .claude-plugin/
+│   ├── plugin.json               # 插件清单
+│   └── icon.png                  # 512×512 图标
 ├── CAC.md                        # 本文件：入口约定
 ├── cac-config.yaml               # 路径与默认值的唯一事实源
 ├── lib/                          # 确定性校验适配器

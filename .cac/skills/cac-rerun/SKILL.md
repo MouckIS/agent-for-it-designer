@@ -1,6 +1,8 @@
 ---
 name: cac-rerun
 description: AWF 增量重跑操作技能（仅主线程/A0 加载）。按变化类别判定失效范围、标记 STALE、重置受影响门禁、回到最早受影响阶段。分类口径统一引用 cac-workflow 的 gates-and-checks §10，不另立一套。
+# A0 操作技能：写全局状态、记录门禁，只能由用户手动调用（/cac-awf:rerun）
+disable-model-invocation: true
 ---
 
 # cac-rerun · 增量重跑

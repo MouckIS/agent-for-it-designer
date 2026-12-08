@@ -6,28 +6,51 @@
 
 ---
 
-## 1. 快速开始
+## 1. 安装
+
+本目录是一个 Claude Code 插件（`cac-awf`）。
+
+```text
+# 方式一：从本仓库的 marketplace 安装（推荐）
+/plugin marketplace add <owner>/agent-for-it-designer
+/plugin install cac-awf --marketplace <owner>/agent-for-it-designer
+
+# 方式二：本地目录直接加载（开发/验证用，不写入配置）
+claude --plugin-dir /path/to/agent-for-it-designer/.cac
+```
+
+安装后组件带 `cac-awf:` 命名空间前缀。
+
+## 2. 快速开始
 
 ```text
 # 1. 启动（基线六项必须由人提供；run_mode 没有默认值）
-cac-start US-2026-001 <US 链接或路径> --run-mode final --tier T1 --worktree /abs/path/wt
+/cac-awf:start US-2026-001 <US 链接或路径> --run-mode final --tier T1 --worktree /abs/path/wt
 
 # 2. 推进（按状态自动决定启动 WF1 还是 WF2）
-cac-run
+/cac-awf:run
 
 # 3. 门禁（先预览，再记录实名决定）
-cac-gate G1
-cac-gate G1 --decision APPROVED --approver 张工
+/cac-awf:gate G1
+/cac-awf:gate G1 --decision APPROVED --approver 张工
 
 # 4. 查进度（只读）
-cac-status
+/cac-awf:status
 ```
 
 入口约定见 [CAC.md](CAC.md)。产物在 `docs/awf/<US-ID>/`。
 
+### 操作技能只能由用户手动调用
+
+六个操作技能（`start` / `run` / `gate` / `status` / `rerun` / `batch`）带
+`disable-model-invocation: true`：**模型不能自行触发它们**，只有用户能通过斜杠命令调用。
+
+这不是限制，是 V5 的硬性规则：它们写全局状态、记录人工门禁。
+如果模型能自己调 `cac-gate`，就能自己给自己放行——门禁就失效了（P6 人工最终决策）。
+
 ---
 
-## 2. 组成
+## 3. 组成
 
 | 组成 | 位置 | 作用 |
 | --- | --- | --- |
@@ -41,7 +64,7 @@ cac-status
 
 ---
 
-## 3. 与 V5 的对应
+## 4. 与 V5 的对应
 
 | V5 章节 | 实现位置 |
 | --- | --- |
@@ -73,7 +96,7 @@ cac-status
 
 ---
 
-## 4. 确定性校验适配器
+## 5. 确定性校验适配器
 
 V5 §2.1 要求「校验能力属于 Workflow Runtime 的确定性适配器，不能借 A0 或临时子代理冒充」。这里是 Node 脚本，**零 npm 依赖**（目标仓库是 Java 项目，不该为它装 node_modules）。
 
@@ -110,7 +133,7 @@ node .cac/lib/verify.mjs --list-checks
 
 ---
 
-## 5. 自测
+## 6. 自测
 
 ```bash
 node .cac/test/run-all.mjs
@@ -139,7 +162,7 @@ node .cac/test/run-all.mjs
 
 ---
 
-## 6. 设计取舍
+## 7. 设计取舍
 
 1. **两个 Workflow 而不是一个大编排**：V5 §2.2 K2 与 §2.7 明确要求 WF1/WF2 分开，需求返工经 A0 交接而不是嵌套调用。
 2. **校验用脚本不用子代理**：V5 §4.6.1 要求「专业自检不能替代独立校验」，且适配器必须确定性。子代理会「感觉」，脚本不会。
@@ -150,7 +173,7 @@ node .cac/test/run-all.mjs
 
 ---
 
-## 7. 与 `.claude/` 的关系
+## 8. 与 `.claude/` 的关系
 
 仓库里另有一套 `.claude/` 实现（单 `awf.js` + `etp-awf-controller` + C01–C24 + `verify_mode` 三值）。
 
@@ -167,7 +190,7 @@ node .cac/test/run-all.mjs
 
 ---
 
-## 8. 非目标
+## 9. 非目标
 
 - 不生成业务代码、不做 Code Review、不做发布
 - 不替代人工需求判断与架构决策；只负责把决策过程结构化、把证据摆出来

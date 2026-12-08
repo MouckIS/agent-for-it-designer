@@ -46,6 +46,16 @@ function walk(dir, out = []) {
   return out
 }
 
+/** 读 SKILL.md 的 frontmatter（--- 与 --- 之间）。 */
+function frontmatterOf(path) {
+  const text = readFileSync(path, 'utf8')
+  if (!text.startsWith('---')) return ''
+  const rest = text.slice(3)
+  const close = rest.indexOf('\n---')
+  return close === -1 ? '' : rest.slice(0, close)
+}
+
+
 const allFiles = walk(ROOT)
 const rel = (p) => relative(REPO, p)
 const skillFiles = allFiles.filter((f) => f.endsWith('SKILL.md'))
@@ -339,6 +349,92 @@ test('ART-43 的产生者是适配器，不是 A4', () => {
 test('状态到架构状态的映射覆盖全部 17 状态', () => {
   assert.equal(Object.keys(STATE_TO_ORCHESTRATION).length, 17)
   for (const s of STATES) assert.ok(STATE_TO_ORCHESTRATION[s], `${s} 缺映射`)
+})
+
+process.stdout.write('\n插件打包\n')
+
+const pluginJsonPath = join(ROOT, '.claude-plugin/plugin.json')
+const marketplacePath = join(REPO, '.claude-plugin/marketplace.json')
+const pluginJson = existsSync(pluginJsonPath) ? JSON.parse(readFileSync(pluginJsonPath, 'utf8')) : null
+const marketplace = existsSync(marketplacePath) ? JSON.parse(readFileSync(marketplacePath, 'utf8')) : null
+
+test('plugin.json 存在且 name 合规（kebab-case）', () => {
+  assert.ok(pluginJson, '缺 .cac/.claude-plugin/plugin.json')
+  assert.match(pluginJson.name, /^[a-z0-9]+(-[a-z0-9]+)*$/, `name 不是 kebab-case：${pluginJson.name}`)
+  assert.ok(pluginJson.description, '缺 description')
+  assert.ok(pluginJson.version, '缺 version')
+})
+
+test('plugin.json 声明的组件路径都存在', () => {
+  for (const key of ['skills', 'agents', 'workflows']) {
+    const v = pluginJson[key]
+    assert.ok(v, `plugin.json 缺 ${key}`)
+    for (const p of Array.isArray(v) ? v : [v]) {
+      assert.ok(existsSync(join(ROOT, p)), `${key} 指向不存在的路径：${p}`)
+    }
+  }
+})
+
+test('agents 逐个声明（目录形式不被接受）', () => {
+  // 清单里 agents 必须是文件数组，不能是目录
+  assert.ok(Array.isArray(pluginJson.agents), 'agents 必须是路径数组')
+  for (const p of pluginJson.agents) assert.match(p, /\.md$/, `agents 条目必须是 .md 文件：${p}`)
+  assert.equal(pluginJson.agents.length, 5, '应声明 5 个专业 Subagent')
+})
+
+test('engines 声明了 claude-code 版本范围', () => {
+  assert.ok(pluginJson.engines?.['claude-code'], '缺 engines.claude-code')
+  assert.match(pluginJson.engines['claude-code'], /^>=/, '必须是版本范围')
+})
+
+test('六个操作技能带 disable-model-invocation: true', () => {
+  // 这是 P6 的机制保障：模型不能自行触发门禁与全局状态写入
+  for (const op of ['cac-start', 'cac-run', 'cac-gate', 'cac-status', 'cac-rerun', 'cac-batch']) {
+    const front = frontmatterOf(join(ROOT, 'skills', op, 'SKILL.md'))
+    assert.match(front, /^disable-model-invocation: true$/m, `${op} 缺 disable-model-invocation: true`)
+  }
+})
+
+test('领域技能不带 disable-model-invocation（应可被模型按 description 加载）', () => {
+  const domain = ['cac-workflow', 'cac-doc-writing', 'cac-evidence-retrieval', 'cac-legacy-saas', 'cac-data-schema', 'cac-api-mq', 'cac-runtime-evidence', 'cac-design-review', 'cac-checklists', 'cac-requirement-fetch']
+  for (const d of domain) {
+    const front = frontmatterOf(join(ROOT, 'skills', d, 'SKILL.md'))
+    assert.doesNotMatch(front, /^disable-model-invocation:/m, `${d} 不应禁止模型调用：领域技能是给子代理读的`)
+  }
+})
+
+test('frontmatter 解析辅助函数自检', () => {
+  const front = frontmatterOf(join(ROOT, 'skills/cac-gate/SKILL.md'))
+  assert.match(front, /^name: cac-gate$/m)
+  assert.match(front, /^description: /m)
+})
+
+
+test('marketplace.json 存在、name 合规、source 指向真实插件目录', () => {
+  assert.ok(marketplace, '缺 .claude-plugin/marketplace.json')
+  assert.match(marketplace.name, /^[a-z0-9]+(-[a-z0-9]+)*$/, `marketplace name 不是 kebab-case：${marketplace.name}`)
+  assert.ok(marketplace.owner?.name, '缺 owner.name')
+  assert.ok(Array.isArray(marketplace.plugins) && marketplace.plugins.length > 0, '缺 plugins[]')
+  for (const entry of marketplace.plugins) {
+    assert.ok(entry.name, 'plugin 条目缺 name')
+    assert.match(entry.source, /^\.\//, `source 必须以 ./ 开头：${entry.source}`)
+    const dir = join(REPO, entry.source)
+    assert.ok(existsSync(join(dir, '.claude-plugin/plugin.json')), `${entry.source} 下缺 plugin.json`)
+    const manifest = JSON.parse(readFileSync(join(dir, '.claude-plugin/plugin.json'), 'utf8'))
+    assert.equal(manifest.name, entry.name, `marketplace 条目名 ${entry.name} 与 plugin.json 的 ${manifest.name} 不一致`)
+  }
+})
+
+test('插件名不与 .claude/ 那套实现冲突', () => {
+  // .claude/ 用 etp- 前缀与 awf.js；.cac 用 cac- 前缀与 awf-wf1/wf2。混用会让同名组件互相覆盖。
+  const names = new Set()
+  for (const f of [...skillFiles, ...agentFiles]) {
+    const src = readFileSync(f, 'utf8')
+    const m = /^name: (.+)$/m.exec(src)
+    if (m) names.add(m[1].trim())
+  }
+  const clashes = [...names].filter((n) => n.startsWith('etp-') || n === 'awf')
+  assert.deepEqual(clashes, [], `组件名与 .claude/ 实现冲突：${clashes.join(', ')}`)
 })
 
 process.stdout.write(`\n${passed} 通过 / ${failed} 失败\n`)

@@ -1,6 +1,8 @@
 ---
 name: cac-batch
 description: AWF 多 US 批次操作技能（仅主线程/A0 加载）。维护 ART-04 批次清单（依赖、冲突、claims 含 PROVISIONAL），按依赖与冲突算本轮可推进集合，逐个跑单 US Workflow。不在 Workflow 内嵌套多 US。
+# A0 操作技能：写全局状态、记录门禁，只能由用户手动调用（/cac-awf:batch）
+disable-model-invocation: true
 ---
 
 # cac-batch · 多 US 批次

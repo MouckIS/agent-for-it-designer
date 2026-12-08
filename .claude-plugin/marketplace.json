@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "agent-for-it-designer",
+  "description": "存量 Spring Boot SaaS 系统的需求澄清、代码影响分析、技术设计与评审工作流资产。",
+  "owner": {
+    "name": "agent-for-it-designer"
+  },
+  "plugins": [
+    {
+      "name": "cac-awf",
+      "source": "./.cac",
+      "description": "AWF 技术方案设计工作流（V5）：两个固定 Workflow、五个专业 Subagent、确定性校验适配器（C01–C20）与三道人工门禁。"
+    }
+  ]
+}

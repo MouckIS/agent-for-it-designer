@@ -1,6 +1,8 @@
 ---
 name: cac-run
 description: AWF 推进操作技能（仅主线程/A0 加载）。按当前状态决定启动 WF1 还是 WF2，传递冻结版本与门禁结论，把停点转达给人。不做专业分析，不改专业产物。
+# A0 操作技能：写全局状态、记录门禁，只能由用户手动调用（/cac-awf:run）
+disable-model-invocation: true
 ---
 
 # cac-run · 推进工作流

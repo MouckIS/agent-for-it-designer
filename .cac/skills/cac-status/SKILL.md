@@ -1,6 +1,8 @@
 ---
 name: cac-status
 description: AWF 状态查询操作技能（仅主线程/A0 加载，只读）。查看当前状态、产物版本、失效与遗漏、C01–C20 结果、门禁记录、阻断原因与下一步建议。不修改任何文件。
+# A0 操作技能：写全局状态、记录门禁，只能由用户手动调用（/cac-awf:status）
+disable-model-invocation: true
 ---
 
 # cac-status · 状态查询
