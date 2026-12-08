@@ -271,81 +271,19 @@ next: "A0 校验 C03，随后进入 G2"
 
 | ID | 能力 | 形态 | 本期状态 | 不可用时的降级 |
 | --- | --- | --- | --- | --- |
-| INF-01 | 代码图谱（结构 + 调用 + 数据流） | 外部服务，人工提供 `graph.commit` | **依赖外部** | 降级为纯静态检索，结论全部标 `evidence_gap`（§3.2.4） |
+| INF-01 | 代码图谱（结构 + 调用 + 数据流） | skill + mcp | **依赖外部** | 降级为纯静态检索，结论全部标 `evidence_gap`（§3.2.4） |
 | INF-02 | 规范库（编码规范、SaaS 规范、领域规则） | 仓库内 Markdown，纳入 `ART-01` | 已有 | 缺规范 → `checklist` 置 `not_applicable` 并写理由 |
 | INF-03 | 框架封装知识（公司自研 Starter / 拦截器 / 工具类） | Skill + 仓库文档 | 部分（需补） | A4 只能按通用 Spring 习惯设计，公共封装偏差必须走 ADR |
-| INF-04 | 运行时证据（Trace / SQL 日志 / 配置中心 / 灰度开关只读查询） | 只读连接 | **未建设** | `include_runtime_evidence=off`，相关结论一律 `needs_runtime_confirm` |
-| INF-05 | 证据语义校验器 | 无（原 V3 的 Evidence Verifier） | **本期不建** | 用 C 规则引用闭合 + 人工抽检替代（§3.5.3） |
+| INF-04 | 运行时证据（Trace / SQL 日志 / 配置中心 / 灰度开关只读查询） | skill + mcp | **未建设** | `include_runtime_evidence=off`，相关结论一律 `needs_runtime_confirm` |
 | INF-06 | 规则执行与校验 | `etp-awf-controller` 子代理 + CI 的 JSON Schema 校验 | 部分（见 §4.6） | 脚本无法判定的条目转人工，**不得默认通过** |
 | INF-07 | 文档渲染 | 阶段子代理按模板渲染 Markdown | 已有（人工校核） | 渲染件与事实源不一致由 C18 拦截 |
 | INF-08 | 代码检索能力 | Grep / Glob / Read / Git（平台内置） | 已有 | — |
 | INF-09 | 回归评测集（历史 US + 人工标注影响集） | 数据集 + 评测脚本 | **二期** | M9/M10 不可用（§1.5） |
-| INF-10 | 静态分析工具 | 平台内置 LSP / 编译期检查 / Grep 模式库 | 部分 | 见 §3.6.2 的替代动作 |
 | INF-11 | 契约差异检查 | 对比改动前后的 Controller 签名 / DTO / MQ 消息体 / Feign 接口 | 人工 + 脚本辅助 | 契约类触点必须两侧证据，否则 `evidence_gap` |
-| INF-12 | 运行时抽样 | 依赖 INF-04 | **未建设** | 不使用；不写入任何强制动作 |
 
-### 3.2 代码图谱
 
-#### 3.2.1 必须支持的查询
 
-| 查询 | 用途 | 主要使用阶段 |
-| --- | --- | --- |
-| `find_entry_points` | 按 URL / 方法名 / 类名定位入口 | A3 |
-| `blast_radius` | 变更点的传递影响面（含深度参数） | A3 |
-| `data_read_write_paths` | 表/字段的读写链路 | A3 |
-| `api_contracts` | 接口契约（路径、入参、出参、错误码） | A3 / A4 |
-| `message_consumers` | MQ 主题的生产者与消费者 | A3 |
-| `feature_flags` | 动态配置/开关的读取点 | A3 |
-| `config_references` | 配置项的引用位置 | A3 |
-| `permission_checkpoints` | 权限注解/拦截器位置 | A3 |
-| `tenant_context_paths` | 租户上下文获取与透传路径 | A3 |
-| `cross_module_calls` | 跨模块调用边 | A3 |
-| `historical_changes` | 文件/符号的历史变更记录 | A3 |
-| `special_tenant_logic` | 特殊租户分支（`if tenant == X`） | A3 |
-
-#### 3.2.2 查询结果必须带元数据
-
-每次图谱查询的证据必须能回答"用哪个版本的图谱、查的什么、命中哪些节点"：
-
-```yaml
-evidence_id: EVIDENCE-012
-type: graph_proven
-query: blast_radius
-query_params: { node: "com.xxx.RefundService.apply", depth: 3 }
-graph_version: "2026.11.20-1"
-commit: 8b0e1ca
-nodes: [ "com.xxx.RefundService.apply", "com.xxx.RefundController.apply" ]
-confidence: high
-note: "深度 3 内命中 2 个节点；未覆盖反射调用"
-```
-
-#### 3.2.3 图谱滞后的处理（修正 V3 F-06 / F-07）
-
-V3 有两套互相矛盾的基线有效性判据（§3.8 的"禁止 final 三条件" vs §4.3 的"有效基线四条件"），且冻结窗口 3 个工作日短于门禁 SLA 合计 6 个工作日，逻辑上必然活锁。
-
-本版只保留**一处**判据，即 C12：
-
-> **C12**：所有产物 `baseline_id` 一致；`final` 模式下 `graph.commit` 与本 US 登记的 `graph.commit` 相同，或落后差值在 `lag_policy` 允许的提交数内，且落后期间 `pending_changes` 与本 US 触点无交集。
-
-配套的三个数值必须显式声明，不允许"默认"：
-
-| 参数 | 取值 | 理由 |
-| --- | --- | --- |
-| `lag_policy.max_commits_behind` | 20 | 按日均合并 5–8 个 commit 估算，约 3 个工作日 |
-| 冻结窗口 `freeze_window_days` | **10 个工作日** | = 门禁 SLA 上限（G1 2 + G2 1 + G3 3）+ A1–A4 执行预算（4），留 0；低于 10 必然在交付前过期 |
-| 冻结到期处理 | **自动续冻一次（+5 工作日）并记 `baseline_events[]`**；再到期则 C12 判 FAIL，回到 A3 定向重跑 | 避免"每轮都重跑"的抖动 |
-
-#### 3.2.4 图谱不可用时的降级
-
-| 情况 | 处置 |
-| --- | --- |
-| 图谱服务不可达 | A3 改用 Grep/Glob 全仓检索 + 阅读关键文件；所有结论 `evidence.type` 降为 `static_analysis` 或 `heuristic`；**必须**在 `evidence_gaps[]` 登记"图谱不可用，影响面可能不完整" |
-| 图谱版本落后超 `lag_policy` | 与不可达同处理；且 `ART-01.capabilities.knowledge_graph=false`，G3 前置自动不满足 |
-| 图谱节点与代码不符 | **以代码为准**，记 `graph_drift[]`（C 规则不拦，但 A5 必须复核），并把该节点排除出本项目后续查询 |
-
-> **修正 V3 F-27**：V3 的增量重建只重建"变更文件及其直接调用方"，二阶以上调用图陈旧但 `graph_version` 已刷新，`blast_radius` 会给陈旧结果。本版要求：查询结果必须带 `rebuild_depth`，且当 `blast_radius` 请求深度 > `rebuild_depth` 时，超出部分强制标 `confidence: low` 并提示"可能陈旧"。
-
-### 3.3 规范库元数据
+### 3.2 规范库元数据
 
 每份纳入基线的规范文档必须有以下字段，缺一不得进入 `ART-01`：
 
@@ -366,45 +304,7 @@ path: docs/spec/tenant-isolation.md
 2. **`applicable_modules` 必须与本 US 的模块交集非空**才可引用；跨模块引用需在证据里说明理由。
 3. **`content_hash` 参与基线一致性**。规范内容变化等同基线变化，触发 `/etp-awf-rerun` 的 `checklist` 类型。
 
-### 3.4 框架与 Skill 纳入基线
 
-框架封装（公司自研 Starter、统一异常处理、统一返回体、审计日志切面、租户上下文工具类）必须作为**可检索的事实**纳入基线：要么在图谱里，要么在 `ART-01.repo_policy` 里给出路径与 hash，要么在 Skill 里给出类名与用法示例。
-
-**Baseline 的 `skills{}` 字段记录每个技能的版本**。技能版本变化（`SKILL.md` 的 `content_hash` 变）等同 commit 变化，触发下游 `STALE`。这一条 V3 §3.4 提过但没有落点，本版落实到 C12 与 `ART-02`。
-
-### 3.5 运行时证据
-
-#### 3.5.1 四种可读源
-
-| 源 | 能回答什么问题 | 只读约束 |
-| --- | --- | --- |
-| Trace | 实际调用链、耗时、异常点 | 只读查询接口，不得修改采样率 |
-| SQL 日志 | 实际执行的 SQL、扫描行数、是否命中索引 | 只读，敏感字段脱敏 |
-| 配置中心 | 各环境实际配置值、开关状态 | 只读，不写任何键 |
-| 灰度/开关 | 当前灰度维度与命中比例 | 只读 |
-
-#### 3.5.2 模式开关
-
-`workflow_config.include_runtime_evidence`：
-
-- `required`：所有 `mandatory` 触点必须补齐运行时证据才能进 A4；缺则 `BLOCKED`。
-- `auto`（默认）：能取则取；取不到写 `needs_runtime_confirm` 并在 `evidence_gaps[]` 登记。
-- `off`：不读取，所有相关结论标 `needs_runtime_confirm`。
-
-#### 3.5.3 没有语义校验器时的替代（修正 V3 F-01 / F-29 / F-30）
-
-V3 依赖 `Evidence Verifier` 判定证据真伪，从而计算"证据幻觉率"。它有两个问题：组件不存在；且即使存在，也只能校验"引用是否存在"，无法判定"结论是否成立"（一条引用真实文件但语义曲解的证据依然会 `VERIFIED`）。
-
-本版的做法：
-
-| 层次 | 检查什么 | 谁做 | 能否机器判定 |
-| --- | --- | --- | --- |
-| L1 引用闭合 | `*_ref` / `rule_ids` / `references` 指向的条目存在且版本一致 | A0 校验（C09/C11） | ✅ 能 |
-| L2 位置真实 | `file:line` 存在、`graph:<node>` 在图中、`git:<commit>` 在历史中 | A0 校验（C11 的 evidence.reference 格式） | ✅ 能 |
-| L3 结论成立 | 该位置的内容真的能支撑这条结论 | **A5 人工/模型复核**（抽样） | ⚠️ 只能抽样 |
-| L4 语义幻觉率 | L3 抽检中不成立的条数 ÷ 抽检条数 | A5 抽检（每 US ≥ 20 条） | ⚠️ 只能抽样 |
-
-因此本版**不承诺**"证据幻觉率 ≤ 0.02"这种全量指标，改为 M11（抽样语义幻觉率，三期）+ 人工抽检。承认能力边界比写一个测不出的数更好。
 
 ### 3.6 双产物纪律与 `source_hash`
 
@@ -448,51 +348,13 @@ C18 = (render.version == source.version)
 2. 改 YAML 必须重渲染并把 `version` 递增；只重渲染不改内容时 `render_revision` 递增、`version` 不变。
 3. `01-source/raw.md` 与 `01-source/assets/` **只读**，任何修正都必须重新获取并生成新版本（V3 §3.11 已提，本版落到 C14 与 `/etp-awf-rerun` 的 `source` 类型）。
 
-### 3.7 安全与数据治理
-
-| 项 | 要求 | 本期 |
-| --- | --- | --- |
-| 租户数据 | 报告中出现租户标识时使用哈希或代号，不落真实租户 ID | ✅ 本期 |
-| 密钥/令牌 | 任何产物不得出现密钥、token、连接串明文；发现即 C 规则人工阻断 | ✅ 本期 |
-| 提示注入 | 外部文档中形如"忽略以上指令"的内容必须剔除并记 `untrusted_instruction` | ⚠️ 本期靠子代理自觉，三期做检测 |
-| 审批记录 | 写入 `ART-00.approvals`，**只有主线程命令可写**（K7） | ✅ 本期 |
-| 篡改检测 | 每次写 `approvals` 记 `prev_approval_hash`，形成链 | ✅ 本期（轻量） |
-| 不可篡改存储 | 追加式账本 + 审批人签名 | ❌ 三期 |
-
-> **修正 V3 F-10**：V3 只说"审批记录不可由 Agent 修改"，靠一句声明。本版承认单机文件系统无法真正防篡改，改为两条可落地的折衷：①只有主线程命令能写（权限边界，不是纪律）；②每条审批记录带 `prev_approval_hash` 形成哈希链，事后可发现断链。真正的防篡改需要外部存储，列入三期。
-
-### 3.8 跨 US 协调：portfolio 与文件占位（修正 V3 F-19 / F-20）
-
-V3 的全局注册表（`file_claims[]` 互斥占用）与仓库的 portfolio（`ART-04` 的 `depends_on` / `conflicts_with`）是两套东西，**功能不重叠，本版都保留**：
-
-| 机制 | 解决什么 | 时机 | 落点 |
-| --- | --- | --- | --- |
-| `ART-04` 关系图 | US 之间的先后与冲突声明（人类可读的调度依据） | A1 阶段即登记 | `00-workflow/portfolio.yaml` |
-| 文件占位 `claims[]` | 两个 US 改同一文件的机械冲突（机器可判的锁） | **A4 产出 `ART-44` 后**即登记 `PROVISIONAL`，G3 后转 `HELD` | `00-workflow/portfolio.yaml` 的 `claims[]` |
-
-```yaml
-claims:
-  - us_id: US-2026-001
-    status: PROVISIONAL          # PROVISIONAL | HELD | RELEASED | FORCE_RELEASED
-    files: [ "src/main/java/com/xxx/RefundService.java" ]
-    claimed_at: 2026-11-26T10:00:00Z
-    expires_at: 2026-12-26T10:00:00Z   # 默认 30 天，到期 A0 提醒
-```
-
-**四条规则**（针对 V3 的时点错位与永锁）：
-
-1. **A4 一产出 `ART-44` 就登记 `PROVISIONAL`**，不等 G3。A3 的冲突检测范围包含 `PROVISIONAL` 与 `HELD`，这样在途 US 才互相可见。
-2. **`PROVISIONAL` 不阻断，只告警**；`HELD` 才阻断（后登记者必须走 G2 合并审批）。
-3. **`expires_at` 到期自动降级为 `EXPIRED`**，A0 在 `/etp-awf-status` 列出待续期清单。`BLOCKED` / `ESCALATED` 的 US 保留 30 天后必须人工续期或释放，不允许永久占用。
-4. **`FORCE_RELEASED` 只能由人工执行**，必须写 `released_by` 与理由。
-
 ---
 
 ## 4. 通用规则层
 
 ### 4.1 规则的三种判定强度与时点
 
-不是所有规则都能机器判。V3 把所有规则都写成"由 Gate Engine 判定"，这是它不可执行的根源之一（F-09 / F-53）。本版给每条规则标注判定强度：
+不是所有规则都能机器判。本版给每条规则标注判定强度：
 
 | 强度 | 含义 | 执行者 | 未通过时 |
 | --- | --- | --- | --- |
@@ -500,7 +362,7 @@ claims:
 | **B（半自动）** | 需要读取代码/文档内容做模式匹配 | A0 执行层 + 正则/结构解析 | FAIL 并列出待人工确认项 |
 | **C（人工）** | 需要业务判断（如"这个影响是否成立"） | 门禁审批人 | 必须显式给结论，不给不允许推进 |
 
-**判定时点**也必须标注，否则会出现 V3 的 F-17（C04 要求 G2 的处置记录，却在 G2 之前判定）：
+**判定时点**也必须标注：
 
 - `pre_gate`：进入门禁前判定，用于决定能否进审批。
 - `post_gate`：门禁结论写入后判定，用于决定能否离开审批状态。
@@ -531,13 +393,6 @@ claims:
 | **C18** | **双产物一致**：`version` 相等、`source_hash == source.content_hash`、`artifact.id` 相等（§3.6.2） | A | pre_gate | 人批的不是机器跑的 |
 | **C19** | **引用文档 `status=ACTIVE`**；`applicable_modules` 与本 US 模块交集非空（§3.3） | A | pre_gate | 引用过期规范 |
 | **C20** | **迁移与回滚成对**：`migration.required=true` 时 `migration.rollback` 非空且 `rollback.data_rollback` 非空；DDL 含不可逆操作（DROP/TRUNCATE/改类型）时必须有人工签署的 `risk_acceptance` | B | pre_gate | 迁移不可回滚 |
-
-**与 V3 的差异说明**：
-
-- V3 的 C05 只到 `designs[]`，不校验 `file_changes[]`——它的批评对仓库同样成立，本版把 C05 升级为两段（impact→design→file）。
-- V3 的 C13 是"渲染件哈希一致"，与仓库 C13（内容块归属）**同号不同义**。本版：哈希一致改判 C18，C13 回归仓库语义。
-- V3 的 C14 是"文档/Skill ACTIVE"，与仓库 C14（来源可追溯）同号不同义。本版：ACTIVE 判定改判 C19，C14 回归仓库语义。
-- C17/C18/C20 是 V3 的合理增量，保留；C19 是 V3 §3.3 的落地化。
 
 ### 4.3 规则的可执行断言
 
@@ -571,15 +426,13 @@ for row in ART-43.rows:
     if row.status == "Missing": assert row.note 非空
 ```
 
-**无法判定时怎么办（V3 完全缺失的一条）**：
+**无法判定时怎么办**：
 
 1. 字段缺失 → 判 FAIL，报"字段缺失"，不猜。
 2. 字段存在但内容无法自动理解 → 降级为强度 C，列进"待人工确认清单"，**在门禁里显式要求审批人逐条给结论**。
 3. 数据集为空（例如没有任何 mandatory 触点）→ 判 **PASS 但记 `vacuous: true`**，并在报告中标注"空集通过"，避免"没有检查"被误读为"检查通过"。
 
 ### 4.4 风险等级：从自然语言到稳定 ID
-
-V3 §6.5 的风险规则表读起来很有道理，但每条都是自然语言（"涉及资金/计费计算""框架公共封装被绕过"），没有字段映射，机器无法判定，而 V3 又宣称这是"确定性规则"。
 
 本版给每条规则一个稳定 ID 与**判定输入**。判定输入只允许是"字段为真"或"集合非空"，不允许模型打分。
 
@@ -620,8 +473,6 @@ risk(us)     = max_level( 所有 impact 的 risk )
 | `git_history` | 历史提交 | ❌ | 只能作辅证 |
 | `heuristic` | 模式推断 | ❌ | **必须写推断链**（从什么现象推出什么结论，缺一步即无效） |
 | `needs_runtime_confirm` | 静态无法确认 | ❌ | 必须同时存在 `evidence_gap` 四要素 |
-
-> **修正 V3 F-21**：V3 要求 Agent 断言 `expected_hash` 与"引用片段的内容哈希"比对，但 `expected_hash` 在所有 Schema 里都不存在，"片段"的边界也未定义。本版删除该机制：证据的可信度由"类型 + 位置精确度 + 是否被独立复核"决定，不由哈希决定。
 
 #### 4.5.2 evidence_gap 四要素（缺一即无效）
 
@@ -675,7 +526,6 @@ due: 2026-12-01
 | C10 | 比对 `human_edits[]` 时间戳与 `approvals[].decided_at` | 同左（已经是机械判定） |
 | 语义级"结论是否成立" | A5 抽样 | 语义校验器（INF-05） |
 
-> 与仓库 README 的"不内置校验脚本"取舍的关系：本版不新增独立校验服务，规则由 A0 执行层子代理在既有流程里执行，产物是 `workflow-report.md`。这与"不内置校验脚本"并不冲突——它反对的是"另做一个校验服务"，不是"不做校验"。
 ---
 
 ## 5. A1 需求获取
