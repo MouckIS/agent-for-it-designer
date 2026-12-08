@@ -1,12 +1,12 @@
 # 门禁与一致性检查
 
-**读者与使用时机**：`/etp-awf-gate` 的展示与写入逻辑、`etp-awf-controller` 的 C 规则判定、A4/A5 的自检与独立复算。门禁结论只能由人在对话中给出；本文件规定「判什么、怎么判、不符合怎么办」。
+**读者与使用时机**：`etp-awf-gate` 的展示与写入逻辑、`etp-awf-controller` 的 C 规则判定、A4/A5 的自检与独立复算。门禁结论只能由人在对话中给出；本文件规定「判什么、怎么判、不符合怎么办」。
 
-C 规则的**唯一事实源**是 `orchestration-rules.md` §8 指向的规则清单与本文 §4 表；三处（本文、`awf.js` 的 `STAGES[].checks`、命令文档）必须一致，由一致性测试断言。
+C 规则的**唯一事实源**是 `orchestration-rules.md` §8 指向的规则清单与本文 §4 表；三处（本文、`awf.js` 的 `STAGES[].checks`、操作技能文档）必须一致，由一致性测试断言。
 
 ## 0. 验证模式是门禁的前置维度
 
-`verify_mode ∈ {quick, iterative, final}` 是 `/etp-awf-start` 的必填参数，与 `change_tier`（T0/T1/T2）**正交**，只能升级不能降级。
+`verify_mode ∈ {quick, iterative, final}` 是 `etp-awf-start` 的必填参数，与 `change_tier`（T0/T1/T2）**正交**，只能升级不能降级。
 
 | 维度 | `quick` | `iterative`（默认） | `final` |
 | --- | --- | --- | --- |
@@ -57,7 +57,7 @@ change_tier_hits:
 
 **与 `quick` 的组合**：`quick` + T2 是最危险组合。**不禁止，但强制打标**——产物全 `DRAFT` 且禁交付，命中 CE-01/02/03 时标 `HIGH_RISK_UNREVIEWED`，未闭合要素逐条进 ART-49。
 
-**取值来源**：`/etp-awf-start --tier <T0|T1|T2>` 显式给出，或由人在确认基线时口头指定后由命令写入 ART-01；未给时取配置根 `defaults.change_tier`（内建 `T1`）。升级只能由 controller 按上表判定后写回 ART-01，不得由 A1–A5 自行改写。
+**取值来源**：`etp-awf-start --tier <T0|T1|T2>` 显式给出，或由人在确认基线时口头指定后由 `etp-awf-start` 写入 ART-01；未给时取配置根 `defaults.change_tier`（内建 `T1`）。升级只能由 controller 按上表判定后写回 ART-01，不得由 A1–A5 自行改写。
 
 ## 1. G1 需求确认
 

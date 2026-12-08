@@ -162,14 +162,14 @@ const buildSchedulePrompt = (pre) => {
   L.push('4. 剩余 US 按 priority 升序（1 最高），同优先级按 manifest status 推进度（A5_RUNNING > A4_RUNNING > A3_RUNNING > 其它）排序。')
   L.push('5. 取前 N 个（N = 本轮最多调度数），每个给：usId、stage（按 status 取当前阶段）、verifyMode、worktree、nextCommand、reason。')
   L.push('6. nextCommand 规则：')
-  L.push('   - status 为 CREATED → `/etp-awf-start <US-ID> ... --verify <mode> --worktree <path>`')
-  L.push('   - status 为 WAITING_G1/G2/G3 → `/etp-awf-gate <G> <US-ID>`')
-  L.push('   - status 为 CONDITIONAL_RESOLUTION → `/etp-awf-review <US-ID>`（条件由人关闭后）')
+  L.push('   - status 为 CREATED → `etp-awf-start <US-ID> ... --verify <mode> --worktree <path>`')
+  L.push('   - status 为 WAITING_G1/G2/G3 → `etp-awf-gate <G> <US-ID>`')
+  L.push('   - status 为 CONDITIONAL_RESOLUTION → `etp-awf-review <US-ID>`（条件由人关闭后）')
   L.push('   - status 为 COMPLETED / COMPLETED_AUTO / BLOCKED / WAITING_DEPENDENCY → 不调度，进 deferred 并写原因')
-  L.push('   - 其它 → `/etp-awf-run <US-ID> --verify <mode> --worktree <path>`')
+  L.push('   - 其它 → `etp-awf-run <US-ID> --verify <mode> --worktree <path>`')
   L.push('')
   L.push('## 禁止')
-  L.push('- 不自行解除 conflict_registry 的 serial 约束；那只能由人用 /etp-awf-batch rel 修改。')
+  L.push('- 不自行解除 conflict_registry 的 serial 约束；那只能由人用 etp-awf-batch rel 修改。')
   L.push('- 不越过 depends_on 派发；上游未完成就是不能跑。')
   L.push('- 不超 parallel_limit 与 resource_limits。')
   return L.join('\n')
@@ -204,7 +204,7 @@ const result = {
 if (!pre.portfolioFound || (pre.stop && pre.stop.stop)) {
   result.status = 'stopped'
   result.reason = (pre.stop && pre.stop.reason) || '批次 Preflight 判定为停点'
-  result.next = '人工登记或修正 docs/awf/portfolio.yaml 后重新执行 /etp-awf-batch run'
+  result.next = '人工登记或修正 docs/awf/portfolio.yaml 后重新执行 etp-awf-batch run'
   log(`批次停在 Preflight：${result.reason}`)
   return result
 }
@@ -213,7 +213,7 @@ const candidates = (pre.usList || []).filter((u) => !ONLY.length || ONLY.include
 if (!candidates.length) {
   result.status = 'stopped'
   result.reason = '没有可调度候选：portfolio 的 us_list 为空，或 only 过滤后为空'
-  result.next = '/etp-awf-status'
+  result.next = 'etp-awf-status'
   return result
 }
 
@@ -221,7 +221,7 @@ if (DRY_RUN) {
   result.status = 'stopped'
   result.reason = 'dryRun：只做 Preflight 与候选筛选，未派发排程与推进'
   result.candidates = candidates.map((u) => ({ usId: u.usId, status: u.status, worktreeOk: u.worktreeOk }))
-  result.next = '/etp-awf-batch run（去掉 dryRun 真正执行）'
+  result.next = 'etp-awf-batch run（去掉 dryRun 真正执行）'
   return result
 }
 
@@ -245,7 +245,7 @@ result.scheduleNotes = plan.notes || ''
 if (typeof budget === 'object' && budget !== null && budget.total !== null && budget.remaining() < MIN_BUDGET_LEFT) {
   result.status = 'max_us'
   result.reason = `token 预算剩余 ${budget.remaining()} 低于 ${MIN_BUDGET_LEFT}，只返回排程不执行`
-  result.next = '/etp-awf-batch run（预算补充后继续）'
+  result.next = 'etp-awf-batch run（预算补充后继续）'
   return result
 }
 
@@ -263,6 +263,6 @@ for (const item of result.scheduled) {
 
 result.status = 'stopped'
 result.reason = `本轮排程完成：可推进 ${result.scheduled.length} 个，延后 ${result.deferred.length} 个。脚本不并发执行，按 nextCommand 逐个推进（可在不同会话并行执行互不冲突的 US）`
-result.next = result.scheduled.length ? result.scheduled[0].nextCommand : '/etp-awf-status'
+result.next = result.scheduled.length ? result.scheduled[0].nextCommand : 'etp-awf-status'
 log(result.reason)
 return result

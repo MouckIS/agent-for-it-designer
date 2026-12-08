@@ -19,7 +19,7 @@ export const meta = {
 //
 // 本脚本是 A0 控制面的「决策层」：状态机、派发顺序、停点判定都在这里，确定性执行。
 // A0 的「执行层」（读写 manifest、sha256、C 检查、workflow-report）由 etp-awf-controller
-// 代理完成；人工门禁由人执行 /etp-awf-gate。
+// 代理完成；人工门禁由人执行 etp-awf-gate。
 //
 // 流程规则全文见 .claude/skills/etp-awf-workflow/references/orchestration-rules.md
 // 产物协议见 .claude/skills/etp-awf-workflow/references/artifact-protocol.md
@@ -88,8 +88,8 @@ const MIN_BUDGET_LEFT = 50000
 
 const ROUTE = {
   CREATED: {
-    stop: '尚未登记人工基线：需要人提供 repository（含 base_commit）/ knowledge_graph / platform_context（AGENTS.md 的 L0/L1）/ documentation / skills / runtime_channels，并在被测代码仓库创建 US 工作树后执行 /etp-awf-start',
-    next: '/etp-awf-start <US-ID> <US 链接或文件路径> --verify <quick|iterative|final> --worktree <工作树路径>',
+    stop: '尚未登记人工基线：需要人提供 repository（含 base_commit）/ knowledge_graph / platform_context（AGENTS.md 的 L0/L1）/ documentation / skills / runtime_channels，并在被测代码仓库创建 US 工作树后执行 etp-awf-start',
+    next: 'etp-awf-start <US-ID> <US 链接或文件路径> --verify <quick|iterative|final> --worktree <工作树路径>',
   },
   BASELINE_CONFIRMED: { stage: 'A1' },
   A1_RUNNING: { stage: 'A1' },
@@ -97,25 +97,25 @@ const ROUTE = {
   WAITING_G1: { gate: 'G1' },
   A3_RUNNING: { stage: 'A3' },
   WAITING_RUNTIME_EVIDENCE: {
-    stop: '运行时证据通道不可用：按 etp-runtime-evidence 的降级规则处理——无 BLOCKER 命中的，确认后跑 /etp-awf-rerun A3 打 needs_runtime_confirm 继续；有 BLOCKER 命中的，补齐通道或数据后 /etp-awf-run',
-    next: '/etp-awf-status',
+    stop: '运行时证据通道不可用：按 etp-runtime-evidence 的降级规则处理——无 BLOCKER 命中的，确认后跑 etp-awf-rerun A3 打 needs_runtime_confirm 继续；有 BLOCKER 命中的，补齐通道或数据后 etp-awf-run',
+    next: 'etp-awf-status',
   },
   WAITING_G2: { gate: 'G2' },
   A4_RUNNING: { stage: 'A4' },
   A5_RUNNING: { stage: 'A5' },
   CONDITIONAL_RESOLUTION: {
-    stop: 'A5 结论为 CONDITIONAL_PASS：条件已写入 05-review/review-report.yaml 的 conditions[]（status=open）。由人逐条确认关闭后执行 /etp-awf-review 重跑 A5 复核，脚本不自行关闭条件、不直接进 G3',
-    next: '/etp-awf-review',
+    stop: 'A5 结论为 CONDITIONAL_PASS：条件已写入 05-review/review-report.yaml 的 conditions[]（status=open）。由人逐条确认关闭后执行 etp-awf-review 重跑 A5 复核，脚本不自行关闭条件、不直接进 G3',
+    next: 'etp-awf-review',
   },
   DESIGN_REVISION: { revision: true },
-  WAITING_DEPENDENCY: { stop: '批次模式下等待上游 US 冻结或冲突串行解除；上游完成后重新执行 /etp-awf-run', next: '/etp-awf-status' },
+  WAITING_DEPENDENCY: { stop: '批次模式下等待上游 US 冻结或冲突串行解除；上游完成后重新执行 etp-awf-run', next: 'etp-awf-status' },
   WAITING_G3: { gate: 'G3' },
   COMPLETED_AUTO: {
     stop: 'quick 模式已跑完，产物全部为 DRAFT 且未评审，不得作为开发交接依据。需要可交付结果时改用 --verify iterative 或 final 重新走门禁',
-    next: '/etp-awf-status',
+    next: 'etp-awf-status',
   },
-  COMPLETED: { stop: '工作流已冻结并交付，不再自动推进', next: '/etp-awf-status' },
-  BLOCKED: { stop: '工作流处于 BLOCKED：读 00-workflow/workflow-report.md 的阻断原因，人工处理后用 /etp-awf-rerun 或 /etp-awf-run 恢复', next: '/etp-awf-status' },
+  COMPLETED: { stop: '工作流已冻结并交付，不再自动推进', next: 'etp-awf-status' },
+  BLOCKED: { stop: '工作流处于 BLOCKED：读 00-workflow/workflow-report.md 的阻断原因，人工处理后用 etp-awf-rerun 或 etp-awf-run 恢复', next: 'etp-awf-status' },
 }
 
 // ── 2. 阶段规格（派发对象、读写目录、必读技能、适用检查项） ──────────────────
@@ -401,7 +401,7 @@ const ctx = {
   workdir: '',
   usId: US_ID,
   verifyMode: ARG_VERIFY_MODE,
-  // change_tier 有默认值：缺省取配置根 defaults.change_tier（内建 T1），由人可在 /etp-awf-start --tier 覆盖
+  // change_tier 有默认值：缺省取配置根 defaults.change_tier（内建 T1），由人可在 etp-awf-start --tier 覆盖
   changeTier: ARG_CHANGE_TIER || 'T1',
   worktree: ARG_WORKTREE || '',
   baseline: {},
@@ -445,11 +445,11 @@ const stopAt = (state, route, last) => {
   if (route.gate) {
     out.state = state
     out.gate = route.gate
-    out.next = `/etp-awf-gate ${route.gate}`
+    out.next = `etp-awf-gate ${route.gate}`
     out.gatePreview = last && last.gateSignals ? last.gateSignals : null
     if (ctx.verifyMode === 'quick') {
       // quick 模式不应停在人工门禁：manifest 与模式不一致，交人确认后重跑
-      out.warning = `verify_mode=quick 但 manifest 停在 ${state}：模式与状态不一致，请执行 /etp-awf-status 核对；quick 模式不进入人工门禁`
+      out.warning = `verify_mode=quick 但 manifest 停在 ${state}：模式与状态不一致，请执行 etp-awf-status 核对；quick 模式不进入人工门禁`
     }
   }
   if (last) {
@@ -653,7 +653,7 @@ const transitionsFor = (stage) => {
   if (stage === 'A4') {
     return '通过 → A5_RUNNING；ART-45 缺 rollback.sql 或 ART-47/48 与 ART-40 contracts[] 不一致 → 不通过（C20）'
   }
-  return `PASS → ${gateOrNext('G3', 'COMPLETED_AUTO')}（verifyMode=${ctx.verifyMode}）；CONDITIONAL_PASS → CONDITIONAL_RESOLUTION（条件写入 conditions[]，由人关闭后 /etp-awf-review 重跑 A5，脚本不自行关闭、不直接进 G3）；FAIL 且 round ≤ 2 → DESIGN_REVISION；FAIL 且 round > 2 → 写 05-review/DISPUTE.md 并 BLOCKED`
+  return `PASS → ${gateOrNext('G3', 'COMPLETED_AUTO')}（verifyMode=${ctx.verifyMode}）；CONDITIONAL_PASS → CONDITIONAL_RESOLUTION（条件写入 conditions[]，由人关闭后 etp-awf-review 重跑 A5，脚本不自行关闭、不直接进 G3）；FAIL 且 round ≤ 2 → DESIGN_REVISION；FAIL 且 round > 2 → 写 05-review/DISPUTE.md 并 BLOCKED`
 }
 
 const buildVerifyPrompt = (stage, stageOut) => {
@@ -737,7 +737,7 @@ const buildPreflightPrompt = () => {
   L.push('7. 检查目录是否存在：docs/awf/<US-ID>/{00-workflow,01-source,02-requirement,03-impact,04-design,05-review}。缺目录或没有 workflow-manifest.yaml 时 state 记 CREATED 并在 stop.reason 写明缺什么。')
   L.push('8. 批次模式（portfolio_id 非空）时读 docs/awf/portfolio.yaml，把 depends_on 的上游状态与 conflict_registry 中涉及本 US 的 serial/merge_gate 条目压成一行写入 portfolio；上游未完成或撞 serial 冲突时 state 记 WAITING_DEPENDENCY。')
   L.push('9. nextStage 填状态对应的下一步动作：A1–A5 / GATE_G1 / GATE_G2 / GATE_G3 / WAITING_RUNTIME_EVIDENCE / CONDITIONAL_RESOLUTION / DESIGN_REVISION / WAITING_DEPENDENCY / COMPLETED_AUTO / COMPLETED / BLOCKED。')
-  L.push('10. 若状态是 WAITING_G* 或 CONDITIONAL_RESOLUTION，stop.stop=true 并在 stop.gates 写摘要（只做摘要，不通过门禁、不关闭条件）。quick 模式下若状态曾落在 WAITING_G*，说明 manifest 与模式不一致，stop.stop=true 并要求重跑 /etp-awf-status。')
+  L.push('10. 若状态是 WAITING_G* 或 CONDITIONAL_RESOLUTION，stop.stop=true 并在 stop.gates 写摘要（只做摘要，不通过门禁、不关闭条件）。quick 模式下若状态曾落在 WAITING_G*，说明 manifest 与模式不一致，stop.stop=true 并要求重跑 etp-awf-status。')
   L.push('')
   L.push('## 禁止')
   L.push('- 不派发子代理、不写阶段产物、不改 status（除非目录/工作树/知识层缺失需要初始化 CREATED）。')
@@ -849,7 +849,7 @@ ctx.verifyMode = ARG_VERIFY_MODE || normalizeVerifyMode(pre.verifyMode)
 if (!ctx.verifyMode) {
   return failResult(
     `verify_mode 缺失：调用参数未给，analysis-baseline.yaml 与 workflow-manifest.yaml 里也没有合法值。` +
-      `按 /etp-awf-start 的约定，verify_mode 必须由人每次显式给出（quick | iterative | final），缺失即拒绝启动、不按默认推进`
+      `按 etp-awf-start 的约定，verify_mode 必须由人每次显式给出（quick | iterative | final），缺失即拒绝启动、不按默认推进`
   )
 }
 // change_tier：调用参数 > manifest（唯一事实源）> 配置根默认 T1
@@ -870,7 +870,7 @@ push({
 if (!DRY_RUN && ctx.state !== 'CREATED') {
   const wt = pre.worktree || {}
   if (!ctx.worktree) {
-    return failResult('缺少 US 工作树：analysis-baseline.yaml 的 worktree.path 为空，且调用未传 worktree。先在当前分支上 git worktree add 并登记基线，再执行 /etp-awf-start')
+    return failResult('缺少 US 工作树：analysis-baseline.yaml 的 worktree.path 为空，且调用未传 worktree。先在当前分支上 git worktree add 并登记基线，再执行 etp-awf-start')
   }
   if (wt.headMatches === false) {
     return failResult(`工作树 HEAD 与基线 base_commit 不一致（worktree=${ctx.worktree}，base=${wt.baseCommit || '未提供'}，head=${wt.headCommit || '未提供'}）。按 C12 不得继续：先确认基线或重新对齐工作树`)
@@ -886,7 +886,7 @@ if (DRY_RUN) {
   out.state = ctx.state
   out.stateAfter = ctx.state
   out.reason = 'dryRun：只做 Preflight，不派发子代理'
-  out.next = pre.stop && pre.stop.stop ? pre.stop.reason : '/etp-awf-run'
+  out.next = pre.stop && pre.stop.stop ? pre.stop.reason : 'etp-awf-run'
   out.portfolio = ctx.portfolio
   return out
 }
@@ -902,7 +902,7 @@ if (FORCE_STAGE) {
   const expect = r.stage || (ctx.state === 'DESIGN_REVISION' ? 'DESIGN_REVISION' : null)
   if (expect !== FORCE_STAGE) {
     return failResult(
-      `forceStage=${FORCE_STAGE} 与 manifest 状态 ${ctx.state} 不一致（该状态对应 ${expect || '非阶段动作'}）。不要用 forceStage 跳过上游：先用 /etp-awf-rerun 让状态回到目标阶段。`,
+      `forceStage=${FORCE_STAGE} 与 manifest 状态 ${ctx.state} 不一致（该状态对应 ${expect || '非阶段动作'}）。不要用 forceStage 跳过上游：先用 etp-awf-rerun 让状态回到目标阶段。`,
     )
   }
 }
@@ -922,7 +922,7 @@ while (true) {
     out.state = state
     out.stateAfter = state
     out.reason = `本轮已达到阶段动作上限 ${MAX_ACTIONS}，未进入停点`
-    out.next = '/etp-awf-run（再次执行继续推进）'
+    out.next = 'etp-awf-run（再次执行继续推进）'
     return out
   }
 
@@ -932,7 +932,7 @@ while (true) {
     out.state = state
     out.stateAfter = state
     out.reason = `token 预算剩余 ${budget.remaining()} 低于 ${MIN_BUDGET_LEFT}，主动停下`
-    out.next = '/etp-awf-run（预算补充后继续）'
+    out.next = 'etp-awf-run（预算补充后继续）'
     return out
   }
 
@@ -1013,7 +1013,7 @@ while (true) {
   }
 
   if (!advanced) {
-    return failResult(`${stage} 连续两次未产出可用结果，已停止（未改状态，可修复后重跑 /etp-awf-run）`)
+    return failResult(`${stage} 连续两次未产出可用结果，已停止（未改状态，可修复后重跑 etp-awf-run）`)
   }
   if (!ROUTE[state]) return failResult(`A0 控制面返回了非法状态「${state}」`)
 }

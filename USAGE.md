@@ -31,13 +31,13 @@
 | `etp-technical-designer` | A4 | 详细设计、ADR、`schema.sql`+回滚、接口/MQ 说明书、兼容迁移、发布回滚、检查项回应、文件清单 |
 | `etp-design-reviewer` | A5 | 八层独立复核（含数据专项、契约专项、独立复算覆盖矩阵），硬性检索预算，输出 PASS / CONDITIONAL_PASS / FAIL 与修订指令 |
 
-A0 控制面不派发为子代理：编排由 `.claude/workflows/awf.js` 脚本 + 主线程的 `/etp-awf-*` 命令承担。A0 执行层（Preflight、产物校验、登记）由 `etp-awf-controller` 子代理承担，只写 `00-workflow/`。脚本通过 `agent(prompt, opts)` 调用各子代理，`opts.agentType` 指定 `.claude/agents/` 里的代理；子代理之间不能互相派发，也不能在阶段内嵌套 workflow，阶段衔接由 `/etp-awf-run` 完成。
+A0 控制面不派发为子代理：编排由 `.claude/workflows/awf.js` 脚本 + 主线程加载的 `etp-awf-*` 操作技能承担。A0 执行层（Preflight、产物校验、登记）由 `etp-awf-controller` 子代理承担，只写 `00-workflow/`。脚本通过 `agent(prompt, opts)` 调用各子代理，`opts.agentType` 指定 `.claude/agents/` 里的代理；子代理之间不能互相派发，也不能在阶段内嵌套 workflow，阶段衔接由 `etp-awf-run` 完成。
 
 ### 2.2 技能（`.claude/skills/<name>/SKILL.md`）
 
 | 名称 | 何时读 | 内容 |
 | --- | --- | --- |
-| `etp-awf-workflow` | 每次 `/etp-awf-*`、每个子代理启动 | 17 状态机、产物协议、C01–C24 与 CE/AE 要素、门禁、上下文装配、编排规则 |
+| `etp-awf-workflow` | 每次加载操作技能、每个子代理启动 | 17 状态机、产物协议、C01–C24 与 CE/AE 要素、门禁、上下文装配、编排规则 |
 | `etp-requirement-fetch` | A1 获取 US 前 | 需求平台对接（当前占位） |
 | `etp-project-checklist` | A3/A4/A5 执行检查项前 | 项目特有检查项（当前占位） |
 | `etp-code-graph-query` | A3/A4/A5 检索代码前后 | **三级阶梯**：L1 `intellij-index` 语义检索（找引用/实现/调用链必须先用）→ L2 图谱 → L3 grep 降级（须登记 `degraded`）；证据九型含 `ide_index` |
@@ -52,19 +52,23 @@ A0 控制面不派发为子代理：编排由 `.claude/workflows/awf.js` 脚本 
 
 技能的 `name` 字段必须与目录名一致。
 
-### 2.3 命令（`.claude/commands/`）
+### 2.3 操作技能（`.claude/skills/etp-awf-*/`）
 
-| 命令 | 参数 | 作用 | 是否改文件 |
+命令原语已并入技能：原 `/etp-awf-*` 斜杠命令不再存在，改为主线程**显式加载**下列技能。加载方式与其它技能相同（读 `SKILL.md`），参数以文字形式给出。
+
+| 技能 | 参数 | 作用 | 是否改文件 |
 | --- | --- | --- | --- |
-| `/etp-awf-start` | `<US-ID> [链接或文件路径] --verify <mode> --worktree <路径>` | 创建 US 工作树、建产物目录、登记人工基线（含 L0/L1 哈希与运行时通道）、写三个 manifest | 是 |
-| `/etp-awf-run` | `[US-ID] [--verify <mode>] [--worktree <路径>]` | 按当前状态派发 A1–A5，直到人工门禁、阻断或完成；内部调用 Workflow 执行 `{name:"awf", args:{usId, usRef?, verifyMode?, worktree?, maxActions?, dryRun?, forceStage?}}` | 是 |
-| `/etp-awf-batch` | `run \| status \| add <US-ID> \| rel <A> <B> <serial\|merge_gate\|ignore>` | 多 US 批次调度：算本轮可推进集合与下一步命令；不并发、不越序、不替人解冲突 | 是 |
-| `/etp-awf-gate` | `<G1/G2/G3> [US-ID]` | 计算并展示阻断项与待决策项，记录人的结论后推进状态 | 是 |
-| `/etp-awf-status` | `[US-ID]` | 查看阶段、版本、门禁、**C01–C24**、`verify_mode`、工作树、运行时通道、ART-45–49、失效与下一步 | 否（只读） |
-| `/etp-awf-rerun` | `<A1/A2/A3/A4/A5> [US-ID]` | 检测产物/快照/基线变化，标记失效，重置门禁，定位最早受影响阶段 | 是 |
-| `/etp-awf-review` | `[US-ID]` | 强制重跑 A5（也用于 `CONDITIONAL_RESOLUTION` 关条件后复核、`COMPLETED_AUTO` 升级后补审） | 是 |
+| `etp-awf-start` | `<US-ID> [链接或文件路径] --verify <mode> [--tier <T0\|T1\|T2>] --worktree <路径>` | 创建 US 工作树、建产物目录、登记人工基线（含 L0/L1 哈希与运行时通道）、写三个 manifest | 是 |
+| `etp-awf-run` | `[US-ID] [--verify <mode>] [--worktree <路径>]` | 按当前状态派发 A1–A5，直到人工门禁、阻断或完成；内部调用 Workflow 执行 `{name:"awf", args:{usId, usRef?, verifyMode?, changeTier?, worktree?, maxActions?, dryRun?, forceStage?}}` | 是 |
+| `etp-awf-batch` | `run \| status \| add <US-ID> \| rel <A> <B> <serial\|merge_gate\|ignore>` | 多 US 批次调度：算本轮可推进集合与下一步；不并发、不越序、不替人解冲突 | 是 |
+| `etp-awf-gate` | `<G1/G2/G3> [US-ID]` | 计算并展示阻断项与待决策项，记录人的结论后推进状态 | 是 |
+| `etp-awf-status` | `[US-ID]` | 查看阶段、版本、门禁、**C01–C24**、`verify_mode`、工作树、运行时通道、ART-45–49、失效与下一步 | 否（只读） |
+| `etp-awf-rerun` | `<A1/A2/A3/A4/A5> [US-ID]` | 检测产物/快照/基线变化，标记失效，重置门禁，定位最早受影响阶段 | 是 |
+| `etp-awf-review` | `[US-ID]` | 强制重跑 A5（也用于 `CONDITIONAL_RESOLUTION` 关条件后复核、`COMPLETED_AUTO` 升级后补审） | 是 |
 
-省略 US-ID 时，命令会扫描 `docs/awf/*/00-workflow/workflow-manifest.yaml`：只有一个就自动使用，多个则让你选。
+**工具要求**：技能本身不约束可用工具，工具需求写在各自正文首节「使用前须具备的工具」里。`etp-awf-start`/`-gate`/`-rerun`/`-review`/`-batch` 需要写文件；`etp-awf-run`/`-review`/`-batch` 还需要 `Workflow`；`etp-awf-status` 只读。缺工具时按正文要求停下告知用户，不要用 `Bash` 拼命令绕过。
+
+省略 US-ID 时，技能会扫描 `docs/awf/*/00-workflow/workflow-manifest.yaml`：只有一个就自动使用，多个则让你选。
 
 ## 3. 安装
 
@@ -74,11 +78,12 @@ A0 控制面不派发为子代理：编排由 `.claude/workflows/awf.js` 脚本 
 
 ```text
 .claude/agents/etp-*.md
-.claude/skills/etp-*/
-.claude/commands/etp-awf-*.md
+.claude/skills/etp-*/          # 18 个：11 个领域技能 + 7 个操作技能
 .claude/workflows/awf.js
+.claude/workflows/awf-batch.js
+.claude/awf-config.yaml        # 配置根，缺失即无法定位模板与检查项
 CLAUDE.md
-AGENTS.md
+AGENTS.md                      # L0/L1 知识层，缺失则流程停在 CREATED
 ```
 
 `examples/US-2026-001.md` 只作输入样例，可不带。
@@ -91,7 +96,6 @@ AGENTS.md
 | --- | --- | --- |
 | 子代理 | frontmatter `name` | 与文件名一致，如 `etp-impact-analyst` |
 | 技能 | frontmatter `name` + 目录名 | 两者一致，如 `etp-code-graph-query/SKILL.md` |
-| 命令 | 文件名（去 `.md`） | 如 `etp-awf-run.md` → `/etp-awf-run` |
 | 工作流 | 文件名去 `.js` | 如 `awf.js` → workflow 名 `{name: "awf"}`；也可用 `{scriptPath: ".claude/workflows/awf.js"}` 直接指定路径 |
 
 全部使用小写字母 + 连字符。新增资产继续加 `etp-` 前缀，避免与其他项目组资产重名。
@@ -99,24 +103,20 @@ AGENTS.md
 ## 4. 快速开始
 
 ```text
-# 1. 启动并登记基线（会追问四项基线）
-/etp-awf-start US-2026-001 docs/requirements/US-2026-001.md
+# 1. 加载 etp-awf-start（会追问基线），参数：
+#    US-2026-001 docs/requirements/US-2026-001.md --verify iterative
 
-# 2. 推进到 G1
-/etp-awf-run
+# 2. 加载 etp-awf-run 推进到 G1
 
 # 3. 看状态、确认需求
-/etp-awf-status
-/etp-awf-gate G1
+#    加载 etp-awf-status
+#    加载 etp-awf-gate，参数 G1
 
 # 4. 继续 A3 → G2 → A4 → A5 → G3
-/etp-awf-run
-/etp-awf-gate G2
-/etp-awf-run
-/etp-awf-gate G3
+#    加载 etp-awf-run → etp-awf-gate G2 → etp-awf-run → etp-awf-gate G3
 ```
 
-`/etp-awf-run` 一次最多执行 8 个阶段动作，遇到门禁或阻断就停；需要继续时再执行一次。
+`etp-awf-run` 一次最多执行 8 个阶段动作，遇到门禁或阻断就停；需要继续时再加载一次。
 
 ## 5. 流程与状态
 
@@ -125,7 +125,7 @@ iterative / final：
 CREATED → BASELINE_CONFIRMED → A1 → A2 → WAITING_G1（人工）
       → A3 →（WAITING_RUNTIME_EVIDENCE）→ WAITING_G2（人工） → A4 → A5
       → WAITING_G3（人工） → COMPLETED
-A5 CONDITIONAL_PASS → CONDITIONAL_RESOLUTION（人关闭条件）→ /etp-awf-review 重跑 A5 → G3
+A5 CONDITIONAL_PASS → CONDITIONAL_RESOLUTION（人关闭条件）→ etp-awf-review 重跑 A5 → G3
 A5 FAIL → DESIGN_REVISION → 定向回流 A1/A2/A3/A4 → A5 复审
 
 quick：
@@ -197,21 +197,21 @@ CREATED → BASELINE_CONFIRMED → A1 → A2 → A3 → A4 → A5 → COMPLETED_
 
 | 场景 | 做法 |
 | --- | --- |
-| 只想看进度 | `/etp-awf-status`（只读，不改任何文件） |
-| US 内容变更 | 重新获取并生成 `01-source` 新版本，再 `/etp-awf-rerun`，失效会自动向下游传播 |
-| 只改了措辞 | `/etp-awf-rerun` 判定为 `*_text`：生成新版本、重渲染、不重跑、不重置门禁 |
+| 只想看进度 | `etp-awf-status`（只读，不改任何文件） |
+| US 内容变更 | 重新获取并生成 `01-source` 新版本，再 `etp-awf-rerun`，失效会自动向下游传播 |
+| 只改了措辞 | `etp-awf-rerun` 判定为 `*_text`：生成新版本、重渲染、不重跑、不重置门禁 |
 | 改了业务规则 | 判定为 `a2_rules`：A2 起重跑，G1/G2/G3 全部重置 |
 | 代码基线前移 | 先求触点交集；命中则 A3 起重跑，未命中只记录 |
 | A5 结论 FAIL | 读 `revision-instructions.yaml` 的 `return_to`，只重跑最早受影响阶段，最多两轮；超限写 `DISPUTE.md` 并 `BLOCKED` |
 | A5 条件通过 | 逐条关闭 `conditions[]`（用户确认 → 写 closed_at 与 note → 生成 A5 新版本 → 重跑 C08）后才可走 G3 |
-| 人工直接改产物 | 改完执行 `/etp-awf-rerun` 让系统判断失效范围，不要手工改 manifest |
-| 多 US 批次 | 人工维护 `docs/awf/portfolio.yaml`（从 `docs/awf/portfolio.template.yaml.md` 复制）；用 `/etp-awf-batch run` 算本轮可推进集合。`serial` 冲突对不得同时进 A4，`merge_gate` 必须合并过 G2。**脚本不并发**：并行 = 人按批次多次执行 |
+| 人工直接改产物 | 改完执行 `etp-awf-rerun` 让系统判断失效范围，不要手工改 manifest |
+| 多 US 批次 | 人工维护 `docs/awf/portfolio.yaml`（从 `docs/awf/portfolio.template.yaml.md` 复制）；用 `etp-awf-batch run` 算本轮可推进集合。`serial` 冲突对不得同时进 A4，`merge_gate` 必须合并过 G2。**脚本不并发**：并行 = 人按批次多次执行 |
 | IDE 索引不可用 | 先 `ide_index_status` 轮询、再 `ide_open_project` 指向本 US 工作树、再 `ide_sync_files`；仍不可用才降级 L2/L3，并登记 `retrieval_mode: static` + `degraded` |
 | 没有代码图谱 | 走 `etp-code-graph-query` 的三级阶梯降级，证据类型记 `static_analysis` 并标注 `degraded: [graph]` |
 | 需要验证动态配置 | 按 `etp-runtime-evidence` 四通道取：`dbx` 只读查表 / `ij-debugger` logpoint 看实值 / 已登记的平台入口 / 已登记的可观测入口；不可用就写 `needs_runtime_confirm` |
-| 工作树 HEAD 与基线不一致 | 流程会拒绝推进（C12）。确认是基线错了还是工作树被改动，对齐后再 `/etp-awf-run` |
-| 需要可交付结果但跑了 quick | `COMPLETED_AUTO` 不是交付态；把 `verify_mode` 升级到 `iterative`/`final`，从 G1 起补审（`/etp-awf-review`） |
-| 被 BLOCKED | 读 `00-workflow/workflow-report.md` 的阻断原因，人工处理后用 `/etp-awf-rerun` 或 `/etp-awf-run` 恢复；异常分类见 `orchestration-rules.md` §6 异常处理 |
+| 工作树 HEAD 与基线不一致 | 流程会拒绝推进（C12）。确认是基线错了还是工作树被改动，对齐后再 `etp-awf-run` |
+| 需要可交付结果但跑了 quick | `COMPLETED_AUTO` 不是交付态；把 `verify_mode` 升级到 `iterative`/`final`，从 G1 起补审（`etp-awf-review`） |
+| 被 BLOCKED | 读 `00-workflow/workflow-report.md` 的阻断原因，人工处理后用 `etp-awf-rerun` 或 `etp-awf-run` 恢复；异常分类见 `orchestration-rules.md` §6 异常处理 |
 
 ## 8. 按团队定制
 

@@ -1,6 +1,6 @@
 ---
 name: etp-impact-analyst
-description: AWF 的 A3 代码影响分析 Agent。基于已确认需求，走 L1 IDE 语义 → L2 图谱 → L3 静态的三级检索阶梯与 R1–R4 运行时证据四通道，识别必改/可能改/只读代码触点、受影响功能、数据与契约影响、平台能力用法、存量兼容风险与跨 US 冲突，并为每个结论给出可验证证据。用于 /etp-awf-run 在 A3_RUNNING 状态派发。
+description: AWF 的 A3 代码影响分析 Agent。基于已确认需求，走 L1 IDE 语义 → L2 图谱 → L3 静态的三级检索阶梯与 R1–R4 运行时证据四通道，识别必改/可能改/只读代码触点、受影响功能、数据与契约影响、平台能力用法、存量兼容风险与跨 US 冲突，并为每个结论给出可验证证据。用于 etp-awf-run 在 A3_RUNNING 状态派发。
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---

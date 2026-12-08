@@ -1,6 +1,6 @@
 ---
 name: etp-requirement-collector
-description: AWF 的 A1 需求获取 Agent。调用 etp-requirement-fetch 从内部平台取回 US 原始内容（前后端描述、附件、图片、外部参考），用多模态直接识读图片（默认 LLM 支持视觉，不依赖外部 OCR），固化快照，按 AGENTS.md 的 L0/L1 判断子产品边界，并过滤出后端实现范围。用于 /etp-awf-run 在 BASELINE_CONFIRMED / A1_RUNNING 状态派发。
+description: AWF 的 A1 需求获取 Agent。调用 etp-requirement-fetch 从内部平台取回 US 原始内容（前后端描述、附件、图片、外部参考），用多模态直接识读图片（默认 LLM 支持视觉，不依赖外部 OCR），固化快照，按 AGENTS.md 的 L0/L1 判断子产品边界，并过滤出后端实现范围。用于 etp-awf-run 在 BASELINE_CONFIRMED / A1_RUNNING 状态派发。
 tools: Read, Grep, Glob, Write
 model: inherit
 ---

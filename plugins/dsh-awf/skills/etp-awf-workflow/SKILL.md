@@ -1,11 +1,11 @@
 ---
 name: etp-awf-workflow
-description: AWF 多 Agent 技术方案设计工作流的状态机、产物协议、门禁与一致性校验规则。执行 /etp-awf-* 命令或 A1-A5 子代理任务前必须先读取，用于判断当前状态、允许的下一步、产物字段与校验规则。
+description: AWF 多 Agent 技术方案设计工作流的状态机、产物协议、门禁与一致性校验规则。加载 etp-awf-* 操作技能或向 A1-A5 子代理派发任务前必须先读取，用于判断当前状态、允许的下一步、产物字段与校验规则。
 ---
 
 # AWF Workflow
 
-**读者与使用时机**：每个 `/etp-awf-*` 命令执行前、每个子代理派发前。先读本文建立全局视图，再按末节索引进入对应 reference。
+**读者与使用时机**：每个 ``etp-awf-*` 操作技能执行前、每个子代理派发前。先读本文建立全局视图，再按末节索引进入对应 reference。
 
 ## 这个 Skill 解决什么
 
@@ -36,7 +36,7 @@ description: AWF 多 Agent 技术方案设计工作流的状态机、产物协�
 | A4 设计 | 设计、ADR、数据设计（ART-45/46）、契约设计（ART-47/48）、迁移兼容、文件清单 | 扩大影响范围、改需求、自算覆盖矩阵 |
 | A5 评审 | 八层审查、独立复算、问题、修订指令、检查项复核 | 直接修改设计产物、复用 A3 的检索结果 |
 
-A0 分三层：决策层 `awf.js`（路由与停点）、执行层 `etp-awf-controller`（Preflight、八步校验、C 规则、sha256、ART-43）、门禁层 `/etp-awf-*` 命令（审批、改状态、建工作树）。A1–A5 不能互相派发。
+A0 分三层：决策层 `awf.js`（路由与停点）、执行层 `etp-awf-controller`（Preflight、八步校验、C 规则、sha256、ART-43）、门禁层 ``etp-awf-*` 操作技能（审批、改状态、建工作树）。A1–A5 不能互相派发。
 
 ## 六个不可协商的点
 
@@ -49,7 +49,7 @@ A0 分三层：决策层 `awf.js`（路由与停点）、执行层 `etp-awf-cont
 
 ## 三种验证模式
 
-`verify_mode ∈ {quick, iterative, final}`，`/etp-awf-start` 必填，**只能升级不能降级**。
+`verify_mode ∈ {quick, iterative, final}`，`etp-awf-start` 必填，**只能升级不能降级**。
 
 | | `quick` | `iterative`（默认） | `final` |
 | --- | --- | --- | --- |

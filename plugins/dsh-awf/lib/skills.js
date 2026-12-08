@@ -27,6 +27,13 @@ export const SKILLS_DIR = join(PACKAGE_ROOT, 'skills')
  * so this list is the only place the registry can drift.
  */
 export const SKILL_NAMES = [
+  'etp-awf-start',
+  'etp-awf-run',
+  'etp-awf-status',
+  'etp-awf-gate',
+  'etp-awf-rerun',
+  'etp-awf-review',
+  'etp-awf-batch',
   'etp-awf-workflow',
   'etp-requirement-fetch',
   'etp-design-doc-writing',

@@ -9,7 +9,9 @@
 - 可执行编排：`.claude/workflows/awf.js`（单 US）、`.claude/workflows/awf-batch.js`（多 US 批次）
 - 流程规则：`.claude/skills/etp-awf-workflow/references/orchestration-rules.md`
 
-开始：`/etp-awf-start <US-ID> [US 链接或文件路径] --verify <quick|iterative|final> [--tier <T0|T1|T2>] --worktree <工作树路径>`（基线须由人提供），然后 `/etp-awf-run`。
+开始：加载 `etp-awf-start` 操作技能，参数 `<US-ID> [US 链接或文件路径] --verify <quick|iterative|final> [--tier <T0|T1|T2>] --worktree <工作树路径>`（基线须由人提供），然后加载 `etp-awf-run`。
+
+操作入口都是技能（`.claude/skills/etp-awf-*/SKILL.md`），不再有 `/etp-awf-*` 斜杠命令。
 
 产物写回本仓库 `docs/awf/<US-ID>/`；被分析的代码基线在 `--worktree` 指向的独立工作树里，**只读**，工作流不改业务代码。
 

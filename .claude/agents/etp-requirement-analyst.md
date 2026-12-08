@@ -1,6 +1,6 @@
 ---
 name: etp-requirement-analyst
-description: AWF 的 A2 需求澄清 Agent。基于 A1 的后端范围与原始快照，把 US 转成可追溯、可验收的需求包：规则及其来源、范围、角色、验收标准、待确认决策与冲突，并做术语表校验与子产品边界承接。用于 /etp-awf-run 在 A2_RUNNING 状态派发。
+description: AWF 的 A2 需求澄清 Agent。基于 A1 的后端范围与原始快照，把 US 转成可追溯、可验收的需求包：规则及其来源、范围、角色、验收标准、待确认决策与冲突，并做术语表校验与子产品边界承接。用于 etp-awf-run 在 A2_RUNNING 状态派发。
 tools: Read, Grep, Glob, Write
 model: inherit
 ---

@@ -1,12 +1,23 @@
 ---
+name: etp-awf-status
 description: 查看 AWF 工作流状态：verify_mode、工作树、运行时通道、产物版本、门禁、一致性检查 C01–C24、ART-45–49、失效与遗漏条目、下一步。
-argument-hint: [US-ID]
-allowed-tools: Read, Glob, Grep, Bash
 ---
 
-# /etp-awf-status
+# 查看 AWF 状态（etp-awf-status）
 
-只读命令，不修改任何文件。
+## 使用前须具备的工具
+
+本流程需要 `Read`、`Glob`、`Grep`、`Bash`，用于只读（读 manifest、算 sha256、列产物）。
+
+若当前会话缺少上述工具，**停下来向用户说明缺哪一个**，不要用替代手段绕过（例如用 `Bash` 拼 `git` 命令去模拟写 manifest）。
+
+**禁止**：改写 `01-source/raw.md` 与 `assets/`；改动 `--worktree` 下的业务代码；把 `dbx` 用于写操作。
+
+## 参数
+
+`[US-ID]`
+
+只读操作，不修改任何文件。
 
 ## 1. 定位
 
@@ -71,24 +82,24 @@ human_edits: 1（A2 文本修改，无需重跑）
 遗漏清单（ART-49）
 omissions.md: 不存在（非 quick 模式，正常）
 
-下一步：/etp-awf-gate G2
+下一步：etp-awf-gate G2
 ```
 
 ## 5. 计算规则
 
 1. 状态与阶段来自 manifest，不得推断。
-2. `verify_mode` 来自 manifest；缺失时提示"manifest 不完整，需 `/etp-awf-start` 补齐"。
-3. 工作树三项都要算：路径存在、`git worktree list` 可见、`head_commit == base_commit`；任一不满足标 `MISMATCH` 并提示 `/etp-awf-rerun` 或重建工作树。
+2. `verify_mode` 来自 manifest；缺失时提示"manifest 不完整，需 `etp-awf-start` 补齐"。
+3. 工作树三项都要算：路径存在、`git worktree list` 可见、`head_commit == base_commit`；任一不满足标 `MISMATCH` 并提示 `etp-awf-rerun` 或重建工作树。
 4. 运行时通道可用性取自 ART-01 `runtime_channels`；实际使用次数取自 ART-30 `retrieval_stats` 与 ART-50 `independent_verification`（A5 未跑时写 `—`）。
 5. ART-45/46/47/48 按「文件存在 + 在 `artifact-manifest.yaml` 有登记」双条件判定，只存在未登记的标 `unregistered`。
 6. `omissions.md` 存在时统计条目数并按 CE/AE 分类计数；`quick` 模式下文件不存在直接标 `C18 fail`。
 7. 产物版本与 `artifact-manifest.yaml` 对照；磁盘存在但未登记的文件标 `unregistered`。
 8. 执行 C01–C24；不可计算的标 `N/A + 原因`，不要默认 pass。
-9. 若 sha256 与登记不一致：标 `MODIFIED`，提示运行 `/etp-awf-rerun`。
+9. 若 sha256 与登记不一致：标 `MODIFIED`，提示运行 `etp-awf-rerun`。
 10. 若 `status=COMPLETED`：额外显示 `frozen_at`、交付目录、DoD 结论。
-11. 若 `status=COMPLETED_AUTO`：额外显示「快速验证，未评审，产物 DRAFT，不得作为开发交接依据」，并给出升级命令 `/etp-awf-run --verify iterative`。
-12. 若 `status=CONDITIONAL_RESOLUTION`：列出 `conditions[]` 的 open 项与关闭方式（`/etp-awf-review`）。
-13. 若 `status=WAITING_RUNTIME_EVIDENCE`：列出缺的通道与恢复方式（见 `/etp-awf-run` §4.4）。
+11. 若 `status=COMPLETED_AUTO`：额外显示「快速验证，未评审，产物 DRAFT，不得作为开发交接依据」，并给出升级方式：加载 `etp-awf-run` 并指定 `--verify iterative`。
+12. 若 `status=CONDITIONAL_RESOLUTION`：列出 `conditions[]` 的 open 项与关闭方式（`etp-awf-review`）。
+13. 若 `status=WAITING_RUNTIME_EVIDENCE`：列出缺的通道与恢复方式（见 `etp-awf-run` §4.4）。
 14. 批次模式：显示 `portfolio.yaml` 中依赖与冲突状态（`conflict_registry` 的 `resolution` 与本 US 的关系），以及哪些 US 处于 `WAITING_DEPENDENCY`。
 
 ## 6. 禁止
