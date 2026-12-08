@@ -18,15 +18,16 @@
 
 **编号纪律（R2 的修法）**：编号一旦发布不得复用、不得改义。新增产物只能追加段号（A1 段 1x、A2 段 2x……），不得插号。本版不重排仓库既有编号，只补齐仓库缺失的编号（ART-03、ART-04 已在仓库定义，直接沿用）。
 
-### 0.2 三层状态（不得混用）
+### 0.2 四层状态（不得混用）
 
 | 层 | 字段 | 取值 | 写入者 |
 | --- | --- | --- | --- |
-| 流程状态 | `workflow-manifest.yaml.status` | 14 状态（§12.2） | **只有主线程命令或 A0 执行层** |
-| 产物状态 | `artifact.status` | `draft` / `final` / `STALE` | A0 执行层登记 |
-| 评审结论 | `review-report.yaml.conclusion` | `PASS` / `CONDITIONAL_PASS` / `FAIL` | A5 子代理 |
+| 架构状态 | `workflow-manifest.yaml.orchestration` | `INIT` / `WF1_RUNNING` / `WF1_WAITING_HUMAN` / `WF2_RUNNING` / `WF2_WAITING_HUMAN` / `RETURN_TO_WF1` / `DELIVERY_READY` / `COMPLETED` / `BLOCKED` | A0 通过操作技能登记 |
+| 流程状态 | `workflow-manifest.yaml.status` | 17 状态（§12.2） | **只有 A0 通过操作技能写入；Workflow 只提议迁移** |
+| 产物状态 | `artifact.status` | `draft` / `final` / `STALE` | 专业 Subagent 产出，Workflow 校验适配器核验与登记 |
+| 评审结论 | `review-report.yaml.conclusion` | `PASS` / `CONDITIONAL_PASS` / `FAIL` | A5 子代理，不能替代 G3 人工审批 |
 
-`DRAFT` / `FINAL` 是**运行模式**（`run_mode`），不是产物状态。V3 §0.2 这一点是对的，本版沿用。
+`DRAFT` / `FINAL` 是**运行模式**（`run_mode`），不是产物状态。架构状态用于表达双 Workflow 的归属；17 状态用于底层实现，两者按 §2.7 映射，不得各自独立流转。
 
 ### 0.3 统一枚举
 
@@ -49,9 +50,9 @@
 ### 0.4 术语
 
 - **事实源（Source of Truth）**：YAML 文件。Markdown 是渲染件，不是事实源。
-- **渲染件**：由事实源按模板生成的 Markdown。本期由阶段子代理渲染，A0 校验一致性（C18），三期改为确定性渲染器。
+- **渲染件**：由事实源按模板生成的 Markdown。本期由阶段子代理渲染，Workflow 的确定性校验适配器核验一致性（C18），三期改为确定性渲染器。
 - **bundle**：一个阶段的全部产物集合，如 `A3-001`。bundle 内所有文件版本相同。
-- **停点（stop point）**：脚本无法继续、必须由人推进的状态返回。脚本所有等待型状态都是停点。
+- **停点（stop point）**：Workflow 暂停执行并返回可恢复游标的状态。人工等待、达到动作上限和不可恢复异常都是停点；只有人工等待需要用户决定，其余由 A0 按显式恢复指令继续。
 - **机械可判定**：能用字段存在性、集合包含、相等比较、ID 引用闭合算出来的判断。凡是需要"理解语义"的判断都不属于此类。
 - **证据缺口（evidence_gap）**：无法获得证据时的显式登记，含缺什么、为什么静态分析不够、会导致什么误判、建议怎么补。
 
@@ -66,17 +67,39 @@
 1. **需求在图片里**。产品 US 大量以原型图、截图、流程图承载，接口、字段、枚举、错误码只画在图上。文字描述经常与图不一致，且图里独有的信息一旦漏读，后续所有设计都建立在残缺需求上。
 2. **影响在暗处**。一个字段改动会牵动 Controller、Service、Mapper、MQ 消费者、定时任务、权限点、租户上下文、特殊租户分支、前端契约。人靠经验检索，覆盖率不稳定；模型靠"看起来相关"检索，幻觉率高。
 
-本工作流把这两个难题拆成六个可追责的阶段，用**证据**和**门禁**而不是模型自信来保证质量。
+本工作流把这两个难题拆成五个可追责的专业阶段和三道人工门禁，用**证据**和**门禁**而不是模型自信来保证质量。
 
+整体采用 **“一个 Main Agent + 两个固定 Workflow + 多个专业 Subagent”** 的架构：A0 负责与人协同和跨 Workflow 衔接，Workflow 负责确定性的阶段编排，A1–A5 负责各自的专业工作。三者不是同一职责的三种叫法，而是三个互相约束的责任层。
 
+### 1.2 架构目标
 
-### 1.2 成功度量
+| 目标 | 设计要求 | 验收口径 |
+| --- | --- | --- |
+| 单一协同入口 | 用户只与 Main Agent（A0）交互 | 用户不需要直接调用 Subagent 或处理内部调度 |
+| 固定流程 | 仅设 WF1、WF2 两个业务 Workflow，不由模型临时生成流程 | 阶段顺序、依赖、停点、返工路径可静态审查 |
+| 专业自治 | 专业结论由对应 Subagent 在授权上下文内产出 | A0 与 Workflow 不代写规则、影响、设计或评审结论 |
+| 并行可控 | 并行只发生在同一 Workflow 内、输入版本一致且写入范围不冲突的任务间 | 不越过上游依赖，不并行写同一产物，不跳过门禁 |
+| 人机闭环 | A0 把问题、证据摘要和审批项交给人，把明确结论传回 Workflow | 未回复、超时、沉默均不等于通过 |
+| 异常可恢复 | 异常有类型、责任人、恢复点和重试上限 | 不无限返工，不因重试绕过校验或门禁 |
+
+### 1.3 责任边界总表
+
+| 责任层 | 负责 | 不负责 |
+| --- | --- | --- |
+| **Main Agent（A0）** | 用户沟通、Workflow 启动与恢复、需求澄清对话、人机协同、异常协调、最终交付 | 代替 A1–A5 做专业分析；决定 Subagent 内部步骤；在 Workflow 内并发调度；替人审批 |
+| **Workflow（WF1/WF2）** | 阶段调度、Subagent 并行、阶段依赖、结果收集、机械质量检查、返工循环 | 专业推理；解释业务规则；判断影响是否真实；选择技术方案；作出人工审批决定 |
+| **专业 Subagent（A1–A5）** | 在限定上下文和目录内完成专业任务，给出产物、证据、问题和结构化摘要 | 决定全局流程；调用其他 Subagent；跨阶段派工；修改流程状态或审批记录 |
+| **人（产品/研发/架构师等）** | 确认需求口径、影响与风险、设计交付，裁决争议和例外 | 替代系统留痕；用口头默认代替审批记录 |
+
+> **边界判准**：A0 的“需求澄清”是组织问答并取得人的明确结论，不是代替 A2 编写专业需求包；Workflow 的“质量检查”是字段、引用、版本、状态和目录等机械校验，不是代替 A5 做语义评审；Subagent 的 `next` 只是建议，只有 Workflow 能决定本次局部调度，只有 A0 能衔接全局 Workflow 和人工停点。
+
+### 1.4 成功度量
 
 | 指标 | 定义式 | 数据来源 | 可用阶段 | 阈值 |
 | --- | --- | --- | --- | --- |
 | M1 C 规则通过率 | 通过项数 ÷ 适用项数（按阶段统计） | `workflow-report.md` 的 `{id,passed}` | 一期 | 闸门：100%（不通过不得推进） |
-| M2 引用失效率 | 无效引用数 ÷ 引用总数（`*_ref`/`rule_ids`/`references` 指向不存在或版本不符的条目） | A0 引用闭合校验 | 一期 | ≤ 0.02 |
-| M3 覆盖缺口数 | `ART-43` 中 `status≠Covered` 且未写理由的行数 | A0 复算矩阵 | 一期 | = 0（有理由不计） |
+| M2 引用失效率 | 无效引用数 ÷ 引用总数（`*_ref`/`rule_ids`/`references` 指向不存在或版本不符的条目） | Workflow 引用闭合校验 | 一期 | ≤ 0.02 |
+| M3 覆盖缺口数 | `ART-43` 中 `status≠Covered` 且未写理由的行数 | Workflow 复算矩阵 | 一期 | = 0（有理由不计） |
 | M4 双产物一致率 | 版本与 sha256 一致的文件对数 ÷ 总文件对数 | C18 | 一期 | = 1.00 |
 | M5 独立评审有效性 | A5 报出的"A3 未识别触点"数 ÷ REVIEW 总数 | `ART-50.independent_verification.missed_impacts[]` | 一期 | ≥ 0.15（低于说明评审在复述） |
 | M6 门禁一次通过率 | 首次即 `APPROVED` 的门禁数 ÷ 门禁总数 | `ART-00.approvals` | 一期 | ≥ 0.60（过低说明上游质量差） |
@@ -89,11 +112,11 @@
 
 **三条纪律**：
 
-1. **M9/M10/M11 不得在本期作为门禁阈值**。本版降级为"二期/三期演进指标"，并在 §16 给出启用前置条件。
+1. **M9/M10/M11 不得在本期作为门禁阈值**。本版降级为"二期/三期演进指标"，并在 §15 给出启用前置条件。
 2. **每个指标必须有分母与采集点**，没有分母的指标不进本表。
 3. **指标不得反向驱动产物**。禁止为了压低 M7 而把 `FAIL` 改判 `CONDITIONAL_PASS`。
 
-### 1.6 变更分级（只裁剪深度，不裁剪门禁）
+### 1.5 变更分级（只裁剪深度，不裁剪门禁）
 
 | 层级 | 判定条件（满足其一） | 深度裁剪 | 门禁 |
 | --- | --- | --- | --- |
@@ -103,7 +126,7 @@
 
 **升级规则**：任何层级在分析中命中 `BLOCKER` 或 `HIGH`，立即按 T2 执行，已产出的浅层分析标记 `STALE` 并重跑。**降级只能由人工在 G1 显式确认，Agent 不得自行降级。**
 
-### 1.7 九条核心原则
+### 1.6 九条核心原则
 
 这九条是整套方案的价值观约束。当规则之间出现解释分歧时，以下原则优先。
 
@@ -114,7 +137,7 @@
 | P3 | **存量行为保护** | 改动不得无意改变既有行为；行为变化必须显式声明 | 顺手把默认值改了 |
 | P4 | **决策可解释** | 每个关键选择有 ADR，含被否决的选项与否决理由 | 只写"采用方案 A" |
 | P5 | **审查独立性** | 评审者自己检索、自己取证，不复用被评审者的结论 | A5 直接引用 A3 的 EVIDENCE |
-| P6 | **人工最终决策** | 门禁、豁免、接受缺口都只能由人做；Agent 只准备材料 | 子代理写 `APPROVED` |
+| P6 | **人工最终决策** | 门禁、豁免、接受缺口都只能由人做；A0 只组织沟通并记录真实结论 | A0 或子代理代写 `APPROVED` |
 | P7 | **全流程可追溯** | 从 US 块到文件变更的链路可查；版本不覆盖 | 直接改上一版文件 |
 | P8 | **自动化不等于无门禁** | 能自动判定的自动判，不能的转人工；自动化率提升不改变门禁存在 | "都自动跑了就不用人看了" |
 | P9 | **机器可判定的事不交给 LLM** | 存在性、包含、相等、闭合一律脚本判定；语义判断才交模型/人 | 让模型"感觉一下覆盖够不够" |
@@ -131,111 +154,172 @@
 
 | 原语 | 能力 | 限制 |
 | --- | --- | --- |
-| **Workflow 脚本**（`.claude/workflows/awf.js`） | 按状态路由、派发子代理、收集结构化结果、返回停点 | **没有文件系统、没有网络、没有定时器**；不能阻塞等人；不能嵌套 workflow |
-| **子代理**（`.claude/agents/*.md`） | 独立上下文执行一个阶段任务，可读写工作区文件 | **不能再派发子代理**；无持久记忆；单次调用上下文有限；可能返回 `null`（用户跳过或终端错误） |
-| **技能**（`.claude/skills/*/SKILL.md`） | 可复用的规则与模板，由子代理显式 Read | 不是自动执行的代码，只是被读的文档 |
-| **命令**（`.claude/commands/etp-awf-*.md`） | 主线程的人机交互入口，可读可写、可阻塞等人 | 只有主线程有 |
+| **Main Agent（A0）** | 主线程对话、调用 Workflow、读写工作区、通过操作技能等待并记录人的决定 | 不嵌在 Workflow 内等待人；不替专业 Subagent 产出业务结论 |
+| **Workflow 脚本**（`wf1-requirement.js`、`wf2-design.js`） | 按固定 DAG 调度 `agent()`，并行独立任务，收集结构化结果，执行返工计数，返回停点 | 没有文件系统、网络、定时器；不能阻塞等人；不能嵌套 Workflow；不能凭语义改 DAG |
+| **专业 Subagent**（`.claude/agents/*.md`） | 独立上下文执行一个专业任务，可读写授权的工作区文件 | 不能再派发 Subagent；无持久记忆；单次上下文有限；可能返回 `null` |
+| **技能与确定性校验适配器** | 技能提供领域规则与模板；适配器读文件、校验 Schema/C 规则、计算 hash，并返回结构化结果 | 技能不是代码，不能自动执行；适配器不是 Agent，不做专业推理，不自行批准或改变全局流程 |
 
-### 2.2 由平台事实推出的九条架构约束
+**校验能力的归属**：Workflow 负责“发起检查、消费结果、据此路由”，文件读写与 hash 等操作由 Workflow 的确定性校验适配器完成。它不是 A0 的执行层，也不是第六个专业 Subagent。若当前平台尚无适配器，则该能力属于待建设的 Workflow Runtime，不能借 A0 或临时子代理冒充已实现的确定性校验。
+
+### 2.2 由平台事实推出的十条架构约束
 
 | # | 约束 | 设计后果 |
 | --- | --- | --- |
-| K1 | 脚本无文件系统 | 一切"读 manifest / 算 sha256 / 校验字段 / 写登记"必须交给 **A0 执行层子代理**（`etp-awf-controller`）；脚本只能读 `args` 和子代理返回的结构化结果 |
-| K2 | 脚本不能阻塞等人 | 所有等待型状态（`WAITING_G1/G2/G3`、`WAITING_DEPENDENCY`、`COMPLETED`、`BLOCKED`）都是**停点**：返回 `{stop, gate, reason, next}` 后结束；由主线程命令接手 |
-| K3 | 子代理不能再派发 | A1–A5 **互不调用**。跨阶段只通过文件 + 主线程 + 脚本路由传递，不存在"A4 让 A3 补一下"这种路径 |
-| K4 | 子代理无持久记忆 | 每次派发必须重新装配完整上下文（§2.5 的 11 项清单）；不能依赖"上次说过" |
-| K5 | 子代理可能返回 `null` | 空返回按"未产出"处理：重试一次，两次都空则停止并记 `BLOCKED`，**不得按成功推进** |
-| K6 | 单次调用有动作上限 | `maxActions` 默认 8、上限 20；`budget.remaining() < 50000` 主动停；返回 `status: max_actions`，再执行 `/etp-awf-run` 从原状态继续 |
-| K7 | 状态只能有一处写 | `workflow-manifest.yaml.status` **只允许主线程命令与 A0 执行层写**；子代理只写自己阶段目录，越界即 C 规则失败 |
-| K8 | 一次调用只处理一个 US | 批次并行由人按批次多次调用 `/etp-awf-run` 调度，脚本不并发 |
-| K9 | 状态与阶段必须一致 | `forceStage` 与 manifest 状态不一致时脚本直接报错退出，不改任何产物（防跳过上游） |
+| K1 | 一个 US 只有一个 A0 协同实例 | A0 持有用户意图、人工答复与跨 Workflow 交接，不出现多个“主 Agent”争抢会话 |
+| K2 | 业务编排只有 WF1、WF2 两个固定 Workflow | 不由 A0 临时增删阶段；专业步骤变化只调整对应 Subagent 的任务模板 |
+| K3 | Workflow 无文件系统、无网络 | 文件与规则检查由确定性适配器执行；Workflow 只读取其结构化检查结果 |
+| K4 | Workflow 不能阻塞等人 | 澄清、门禁、外部依赖和异常都是停点：Workflow 返回事件，A0 与人沟通后再显式恢复 |
+| K5 | 子代理不能再派发 | A1–A5 互不调用；同一阶段的多个实例只能由所属 Workflow 派发 |
+| K6 | 子代理无持久记忆 | 每次派发重新装配完整上下文（§2.8），不能依赖“上次说过” |
+| K7 | 子代理可能返回 `null` | 空返回按未产出处理：同输入最多重试一次，两次都空则停点交 A0，不得按成功推进 |
+| K8 | 单次调用有动作上限 | `maxActions` 默认 8、上限 20；预算不足时返回可恢复的执行游标，不丢弃已完成结果 |
+| K9 | 全局状态只有一个写入口 | `workflow-manifest.yaml.status` 与 `approvals` 只由 A0 通过操作技能写入；专业 Subagent 无权修改；Workflow 只提交状态迁移建议 |
+| K10 | 一次执行只处理一个 US，阶段内可并行 | 并行限于输入已就绪、写入不重叠的 Subagent 实例；跨 US 由 A0 分别启动独立 Workflow 实例，不伪装成 Workflow 内嵌套 |
 
-### 2.3 A0 三件套（不是"一个 Agent"）
-
-| 层 | 载体 | 只做 | 绝不做 |
-| --- | --- | --- | --- |
-| **决策层** | `.claude/workflows/awf.js` | 状态路由、阶段派发、schema 校验、停点返回、轮次与上限控制 | 读文件、写文件、算 hash、判断业务内容 |
-| **执行层** | `etp-awf-controller` 子代理 | Preflight、读 manifest、产物校验六步、sha256 计算与登记、写 `00-workflow/` | 做需求/影响/设计/评审结论；写其他阶段目录 |
-| **门禁层** | 主线程 `/etp-awf-*` 命令 | 展示阻断项、收集审批人结论、写 `approvals`、改状态、跑 `/etp-awf-rerun` | 替用户填审批人、把未回复记为通过、默认同意 |
+### 2.3 总体架构
 
 ```mermaid
 flowchart TB
-    subgraph MT["主线程 · 门禁层（人机交互）"]
-        CMD["/etp-awf-start · run · gate · status · rerun · review"]
-        APV["approvals 写入<br/>唯一合法审批入口"]
+    U["用户 / 产品 / 研发 / 架构师"]
+    A0["Main Agent · A0<br/>用户沟通 · 启动/恢复 · 澄清协同<br/>异常协调 · 最终交付"]
+    GATE["人工协同与门禁<br/>OQ / G1 / G2 / G3 / 异常裁决<br/>仅 A0 通过操作技能记录"]
+    subgraph WF1["固定 Workflow 1 · US 信息获取与澄清"]
+      A1["A1 · US 信息获取<br/>正文/附件/图片 · 后端范围"]
+      A2["A2 · 需求澄清与结构化<br/>规则/AC/OQ/DEC"]
+      A1 --> A2
     end
-    subgraph WF["awf.js · 决策层（无文件系统）"]
-        ROUTE["ROUTE 14 状态<br/>maxActions / budget 守卫<br/>停点返回"]
+    subgraph WF2["固定 Workflow 2 · 影响分析、技术设计与评审"]
+      A3["A3 · 影响分析<br/>可并行分片 + 专业汇总"]
+      A4["A4 · 技术设计<br/>可并行专项 + 方案整合"]
+      A5["A5 · 独立评审<br/>独立检索 · 结论/修订指令"]
+      A3 --> A4 --> A5
+      A5 -. "FAIL：定向返工" .-> A3
+      A5 -. "设计返工" .-> A4
     end
-    subgraph A0E["etp-awf-controller · A0 执行层（只写 00-workflow/）"]
-        PRE["Preflight<br/>读 manifest / 校验基线"]
-        VER["产物校验六步<br/>sha256 登记"]
-    end
-    A1["A1 需求获取<br/>01-source"]
-    A2["A2 需求澄清<br/>02-requirement"]
-    A3["A3 影响分析<br/>03-impact"]
-    A4["A4 技术设计<br/>04-design"]
-    A5["A5 独立评审<br/>05-review"]
-    CMD --> ROUTE
-    ROUTE -->|"agent()"| A0E
-    ROUTE -->|"agent()"| A1
-    A1 --> A2 --> A3 --> A4 --> A5
-    A5 -->|"FAIL"| REV["ART-52 修订指令<br/>revision_round ≤ 2"]
-    REV -.->|"定向重派"| A1
-    REV -.-> A2
-    REV -.-> A3
-    REV -.-> A4
-    A2 -->|"final"| CMD
-    A3 -->|"final"| CMD
-    A5 --> CMD
-    CMD --> APV
-    A0E --> ROUTE
+    U <--> A0
+    A0 <--> GATE
+    A0 -->|"启动；冻结版本交接"| WF1
+    WF1 -->|"G1 前澄清/审批停点"| A0
+    A0 -->|"需求基线 + G1 结论"| WF2
+    WF2 -->|"G2/G3/异常停点"| A0
+    WF2 -->|"需改需求：交接包"| A0
+    A0 -->|"恢复 WF1；完成后重新启动 WF2"| WF1
+    WF2 -->|"交付包 + 追溯摘要"| A0
+    A0 -->|"正式交付"| U
 ```
 
-**为什么必须这样拆**（三条硬理由）：
+图中的 Subagent 是**专业角色类型**，不是只允许一个运行实例。Workflow 可按已确认的模块、数据/契约专题等派发多个同类型实例，但合并与专业冲突处理仍由对应 Subagent 完成；Workflow 仅做确定性归集，不自行“综合出一个专业结论”。
 
-1. **门禁必须只由主线程写**。如果子代理能改状态，A5 想让自己通过就改一个字段；这是权限问题，不是纪律问题。
-2. **文件操作必须有上下文预算**。脚本读不了文件，controller 子代理有独立上下文，专门做机械校验，不消耗业务阶段的上下文。
-3. **脚本不能等人**。门禁天然是异步的（人可能第二天才看），只能表现为"脚本停下、命令接手"。
+### 2.4 A0：唯一的用户协同与全局衔接者
 
-### 2.4 编排循环
+| 职责 | 具体动作 | 明确边界 |
+| --- | --- | --- |
+| 用户沟通 | 确认 US 来源、目标、验证模式、变更层级；展示进度与关键风险 | 不把内部调度细节转嫁给用户 |
+| Workflow 启动 | 校验启动材料是否由人提供，启动/恢复 WF1、WF2，传递冻结版本 | 不根据模型偏好选择流程，不绕过 WF1 直接做设计 |
+| 需求澄清协同 | 把 A1/A2 的 GAP/OQ/DEC 转为用户问题，记录真实答复，恢复对应 Workflow | 不代写规则与 AC，不把推断改成已确认事实 |
+| 人机协同 | 展示 G1/G2/G3 的阻断项、待决策项与证据入口，记录实名决定 | 不代填审批人，不因沉默或超时自动通过 |
+| 异常处理 | 解释异常、组织补料/授权/裁决，按恢复点重新启动 | 不替 A3 补证、不替 A4 修方案、不擅自修改返工上限 |
+| 最终交付 | 校验交付许可，汇总技术方案、覆盖情况、风险和审批记录并交付 | 不新增设计内容，不交付 `draft`/`STALE` 产物 |
 
-```text
-用户 /etp-awf-run
-  → 脚本读 args，返回 Preflight 结果（或停点）
-  → 主线程调 etp-awf-controller 做 Preflight（读 manifest、校验基线、返回 PREFLIGHT_SCHEMA）
-  → 脚本按 status 查 ROUTE：
-      · 有派发对象 → agent(prompt, {agentType}) → 拿到 STAGE_SCHEMA → 派 controller 校验 → 拿 VERIFY_SCHEMA → 写状态
-      · 无派发对象 → return {stop: true, gate/reason, next}  ← 停点
-  → 达到 maxActions 或预算不足 → return {status: "max_actions"}
-  → 主线程展示结果，用户决定下一步
+A0 可以读取产物用于展示和转述，但“读过了”不等于专业验收。专业正确性由 A5 与人负责，机械质量由 Workflow 负责。
+
+### 2.5 WF1：US 信息获取与澄清
+
+**目标**：把多源、非结构化的 US 转为经确认的、机器可消费的需求基线。
+
+| 项目 | 约定 |
+| --- | --- |
+| 输入 | US 来源、人工提供的分析基线与知识层、`verify_mode`、`change_tier` |
+| 固定主链 | Preflight → A1 信息获取 → A1 机械校验 → A2 澄清与结构化 → A2 机械校验 → G1 或 quick 停点 |
+| 可并行任务 | 同一批次内不重叠的附件获取；独立图片识读；按内容块拆分的事实整理 |
+| 依赖 | A2 只能消费通过 C13/C14 的 A1 冻结版本；影响后端范围的获取缺口未关闭不得进入 A2 |
+| 结果收集 | 汇总 A1/A2 返回的文件清单、版本、GAP/OQ/DEC、校验结果；不回传全文 |
+| 返工 | 获取缺口回 A1；规则/AC 问题回 A2；范围归属错误回 A1；同一问题重试一次仍无产物则停点 |
+| 出口 | `READY_FOR_DESIGN`（quick 为 `DRAFT_READY`）、`NEED_HUMAN`、`BLOCKED`、`MAX_ACTIONS` |
+
+**澄清循环**：A2 只负责提出结构化问题；WF1 检测 `blocking OQ` 后返回 `NEED_HUMAN`；A0 向人提问并记录答案；恢复 WF1 后由 A2 把答案转化为规则、AC 或 DEC 并重新校验。A0 不直接修改 `ART-20`，WF1 也不自行猜测答案。
+
+**WF1 完成不等于可以开发**：`iterative`/`final` 下必须获得 G1 的 `APPROVED`；`quick` 只产生不可交付的草稿需求基线。
+
+### 2.6 WF2：影响分析、技术设计与评审
+
+**目标**：在 WF1 的需求基线上完成有证据的影响分析、可实施的技术设计和独立评审，并控制返工闭环。
+
+| 项目 | 约定 |
+| --- | --- |
+| 输入 | WF1 的 `A1/A2 bundle + version`、`G1` 结论（quick 为未评审标记）、代码工作树与运行时通道基线 |
+| 固定主链 | A3 影响分析 → G2（按模式）→ A4 技术设计 → A5 独立评审 → G3（按模式） |
+| 可并行任务 | 同一 A3 的不同模块/触点分片；同一 A4 的数据与契约专项；A5 中相互独立且只读自己输出的评审专题 |
+| 阶段依赖 | A4 必须消费通过校验且 G2 已处置的影响包；A5 必须消费冻结的 A4 版本；返工后必须重跑受影响下游与 A5 |
+| 结果收集 | 按任务 ID 收集结构化返回并核对完整性；机械合并清单；专业去重、冲突消解和方案整合仍交对应 A3/A4 |
+| 质量检查 | 每阶段执行文件/字段/引用/版本/目录/C 规则检查；A5 的语义评审不能退化成这些机械检查 |
+| 返工循环 | A5 `FAIL` 按 ART-52 定向回 A3 或 A4；需求问题返回 A0，经 WF1 修复后重新进入 WF2；轮次超限停点 |
+| 出口 | `READY_FOR_DELIVERY`、`NEED_HUMAN`、`RETURN_TO_WF1`、`BLOCKED`、`MAX_ACTIONS` |
+
+**并行不等于越序**：A3 各分片可以并行，但 A4 不能在影响基线未稳定时提前开始；A4 专项可以并行，但 A5 必须等待整合设计完成；任何并行分支都不能写同一文件，不能绕过 C 规则和人工门禁。
+
+### 2.7 双 Workflow 的全局状态与交接
+
+两个 Workflow 共享一个 US 的 `workflow-manifest.yaml`，但各有独立的 `run_id`、执行游标、任务记录与返工计数。A0 管理全局状态，Workflow 管理局部执行状态，二者不得互相覆盖。
+
+| 全局阶段 | 活跃 Workflow | 允许的动作 |
+| --- | --- | --- |
+| `INIT` | 无 | A0 获取 US 引用与人工基线，初始化实例 |
+| `WF1_RUNNING` | WF1 | A1/A2、校验、内部返工 |
+| `WF1_WAITING_HUMAN` | WF1 已暂停 | A0 澄清或执行 G1；人未答复则不推进 |
+| `WF2_RUNNING` | WF2 | A3/A4/A5、并行、校验、内部返工 |
+| `WF2_WAITING_HUMAN` | WF2 已暂停 | A0 执行 G2/G3、补运行时证据或异常裁决 |
+| `RETURN_TO_WF1` | 无，等待交接 | A0 接收 WF2 的需求返工包并恢复 WF1 |
+| `DELIVERY_READY` | 无 | A0 汇总正式交付包 |
+| `COMPLETED` / `BLOCKED` | 无 | 完成归档，或等待明确的人工恢复指令 |
+
+`WF1/WF2_RUNNING/WAITING_HUMAN` 是本方案的**架构层状态**；底层 17 状态机仍是实现的事实源，不另造第二套互相竞争的业务状态。实现映射为：WF1 覆盖 `BASELINE_CONFIRMED`、`A1_RUNNING`、`A2_RUNNING`、`WAITING_G1`；WF2 覆盖 `A3_RUNNING` 至 `COMPLETED_AUTO`/`COMPLETED`；跨 Workflow 需求返工从 `DESIGN_REVISION` 交由 A0 恢复到 WF1。
+
+```mermaid
+stateDiagram-v2
+    [*] --> WF1_RUNNING: A0 启动 WF1
+    WF1_RUNNING --> WF1_WAITING_HUMAN: 澄清 / G1 / 获取异常
+    WF1_WAITING_HUMAN --> WF1_RUNNING: A0 记录答复并恢复
+    WF1_RUNNING --> WF2_RUNNING: 需求基线冻结 + G1 通过
+    WF2_RUNNING --> WF2_WAITING_HUMAN: G2 / G3 / 运行时证据 / 异常
+    WF2_WAITING_HUMAN --> WF2_RUNNING: A0 记录决定并恢复
+    WF2_RUNNING --> RETURN_TO_WF1: A5/G3 判定需改需求
+    RETURN_TO_WF1 --> WF1_RUNNING: A0 交接，不嵌套调用
+    WF2_RUNNING --> DELIVERY_READY: 校验与门禁满足
+    DELIVERY_READY --> COMPLETED: A0 正式交付
+    WF1_RUNNING --> BLOCKED: 不可恢复异常
+    WF2_RUNNING --> BLOCKED: 超限或不可恢复异常
+    BLOCKED --> WF1_RUNNING: 人工指定 WF1 恢复点
+    BLOCKED --> WF2_RUNNING: 人工指定 WF2 恢复点
 ```
 
-**单轮上限**：`maxActions` 默认 8、上限 20；每轮最多推进 8 个阶段动作。这不是性能限制，是**人工检查点**——一轮跑太远，出错时回溯成本高。
+跨 Workflow 交接包必须包含：`handoff_id`、`us_id`、`source_run_id`、`input_bundle_refs[]`、`reason`、`return_to`、`revision_refs[]`、`invalidated_artifacts[]`、`required_human_decisions[]`。A0 负责传递，WF1/WF2 各自负责执行；不得由 A5 直接调用 A1/A2，也不得在 WF2 内嵌套 WF1。
 
-### 2.5 上下文装配（每次派发必须齐全的 11 项）
+### 2.8 上下文装配（每次派发必须齐全的 12 项）
 
-子代理没有记忆（K4），派发 prompt 必须自包含。缺任何一项，子代理就会去猜，猜出来的东西不可追溯。
+子代理没有记忆（K6），Workflow 的派发 prompt 必须自包含。A0 提供用户意图与人工答复，Workflow 将其连同版本化上下文一并传给 Subagent。
 
 | # | 项 | 说明 |
 | --- | --- | --- |
-| 1 | Agent 名与阶段号 | 如 `etp-impact-analyst / A3` |
-| 2 | 必读文件**绝对路径** | 含 skill 与 reference，不许写"见上文" |
+| 1 | Agent 名、角色与任务 ID | 如 `etp-impact-analyst / A3 / task-03`；多个实例须有唯一任务 ID |
+| 2 | 必读文件**绝对路径** | 含 skill 与 reference，不许写“见上文” |
 | 3 | 输入产物路径与版本 | 如 `02-requirement/requirement-package.yaml(A2-001:v2)` |
-| 4 | 基线四项 + `graph.lag_policy` | repo / graph / docs / skills |
-| 5 | 本阶段输出目录 | 只许写这里 |
-| 6 | 适用检查项清单 | A3–A5 必给 |
-| 7 | 批次依赖与冲突 | 有则给 US 列表与关系 |
-| 8 | 本轮修订指令 | 有则给 `REV-NNN` 原文与轮次 |
-| 9 | 硬约束 | 不改代码、不越界、证据格式、双产物纪律 |
-| 10 | 上下文预算 | 图片张数 / 检索次数 / 规范份数 |
-| 11 | 返回格式 | `STAGE_SCHEMA`，≤15 行摘要，不写散文 |
+| 4 | 基线、工作树与 `graph.lag_policy` | repo / graph / docs / skills / worktree，均来自人工登记基线 |
+| 5 | 知识层与运行时通道 | L0/L1/L2 路径及 hash，R1–R4 的可用性和登记入口 |
+| 6 | 本任务输出目录与写范围 | 只许写授权文件；并行实例写范围必须不相交 |
+| 7 | 适用检查项清单 | A3–A5 必给；语义检查与机械检查分别标明 |
+| 8 | 批次依赖与冲突 | 有则给 US 列表、冻结版本与冲突关系 |
+| 9 | 本轮修订指令 | 有则给 `REV-NNN` 原文、来源、轮次与必须回应的问题 |
+| 10 | 硬约束 | 不改代码、不越界、不派发、不改全局状态、证据格式、双产物纪律 |
+| 11 | 上下文预算 | 图片张数 / 检索次数 / 规范份数 / 本次任务边界 |
+| 12 | 返回格式 | `STAGE_SCHEMA`，≤15 行摘要，不写散文；`next` 仅为建议 |
 
-### 2.6 子代理返回契约
+### 2.9 结果、校验与状态写入契约
 
-只返回结构化摘要，不回传全文：
+Subagent 只返回结构化摘要，不回传全文：
 
 ```yaml
+taskId: wf2-a3-001
 stage: A3
 bundleId: A3-001
 version: 1
@@ -249,22 +333,65 @@ blocked: [ "IMPACT-007 缺少运行时证据" ]
 needHuman: [ "确认退款事件消费者是否在本次范围" ]
 gateSignals: { blocker: 0, high: 10, accepted_gaps: 0 }
 conclusion: null
-next: "A0 校验 C03，随后进入 G2"
+next: "建议校验 C03 后进入 G2；不构成状态迁移"
 ```
 
-**A0 收到摘要后必须自行读文件复核，摘要不作为验收依据。** 这是 V3 完全没有的一条——它默认 A0 知道子代理做了什么，而实际上摘要可能与文件不一致。
+```text
+A0 提供人工输入与启动参数
+  → Workflow 根据固定 DAG 检查前置依赖
+  → agent() 派发一个或多个专业 Subagent
+  → 按 taskId 收集 STAGE_SCHEMA，检查是否有缺失/空返回
+  → 确定性校验适配器读取实际产物，返回 VERIFY_SCHEMA
+  → Workflow 根据检查结果选择：继续、返工、返回人工停点
+  → A0 通过操作技能持久化全局状态、审批和跨 Workflow 交接
+```
 
-### 2.7 七条反模式（禁止）
+- `STAGE_SCHEMA`：专业任务执行摘要，**不是质量通过证明**。
+- `VERIFY_SCHEMA`：机械校验结果，含 `passed/checks/failures/stateAfterSuggested`，**不是专业正确性证明，也不是审批结论**。
+- `PREFLIGHT_SCHEMA`：基线、工作树、知识层与通道的检查结果，缺失即停止，不猜测补齐。
+- `REVISION_SCHEMA`：返工目标、原问题、失效产物与轮次；Workflow 据此局部重派，不扩张范围。
+
+**摘要必须与落盘文件一致**：由 Workflow 的校验适配器核对，而不是由 A0 代做专业复核。专业 Subagent 只能写本任务目录；A0 只能写流程与协同记录，不能直接改 A1–A5 的专业产物。任何越界写入均判校验失败，不进入下一阶段。
+
+### 2.10 并行、结果归集与返工算法
+
+```text
+schedule(stage, frozen_inputs):
+  tasks = fixed_plan(stage, frozen_inputs)       # 固定规则切分，不由 Workflow 做专业推理
+  assert 所有任务输入版本一致且写范围两两不交
+  results = parallel(agent(task) for task in tasks)
+  if 存在 null / 超时 / 越界:
+      按任务重试一次；仍失败则返回异常停点
+  merged = deterministic_collect(results)         # 只按 ID 归集、排序、检查重复与缺失
+  if 存在机械冲突信号或需统一专业产物:
+      派发同角色的汇总 Subagent，输入为 merged 与冲突清单
+  verify = deterministic_validate(merged_or_revised)
+  return route_by_fixed_table(verify)              # 继续 / 局部返工 / 人工停点
+```
+
+| 场景 | Workflow 可做 | 必须交给谁 |
+| --- | --- | --- |
+| 多个 A3 分片返回相同触点 | 按 `IMPACT-ID + path:line` 检测重复，生成合并任务 | A3 汇总实例确认专业含义、证据与风险 |
+| 数据与契约设计结论冲突 | 检测同一字段/文件/契约被多个任务声明，暂停后续 A5 | A4 整合实例消解并写 ADR |
+| 两个 A5 专题结论不同 | 收集结论和证据，不投票、不取多数 | A5 综合评审；仍无法消解则交人裁决 |
+| A5 `FAIL` | 按 `return_to`、失效清单和轮次重派目标阶段 | 目标 Subagent 修订；A5 独立复审；人处理超限争议 |
+| G3 退回 A1/A2 | 输出 `RETURN_TO_WF1` 交接包 | A0 恢复 WF1，完成后重新启动 WF2 |
+
+### 2.11 十条反模式（禁止）
 
 | 反模式 | 后果 | 正确做法 |
 | --- | --- | --- |
-| 把历史文档全塞给 A2 | 引用过期规范 | 只给 `ART-01` 登记的 ACTIVE 版本（C19） |
-| A1 顺手解释业务规则 | 产生未经确认的"需求" | A1 只登记块与缺口，规则留给 A2 |
-| A3 只查图谱不查代码 | 图谱漂移未发现 | 图谱结论必须静态代码复核（§7.3） |
+| A0 亲自补写规则、影响、设计或评审 | 专业责任消失，交付变成主 Agent 的一次性生成 | A0 只做协同，专业任务交 A1–A5 |
+| A0 代替 A2 向人作专业结论 | 口头答复取代结构化需求，推断被静默确认 | A2 提出 OQ/DEC，人作决定，A2 回写产物 |
+| A0 在对话里临时编排多个专业 Agent | 形成第三套隐式流程，依赖和返工不可审计 | 一律进入 WF1/WF2 的固定 DAG |
+| Workflow 理解业务后自行合并冲突 | 编排层变成专业推理层，错误不可追责 | 检测并派发同角色汇总任务，必要时交人 |
+| Subagent 直接调用其他 Subagent 或 Workflow | 全局路径失控，可能跳过门禁 | 只返回问题和产物，由所属 Workflow 路由 |
+| 以“并行”为名提前执行下游 | 消费未冻结输入，产生大量 STALE 产物 | 并行仅限同阶段独立任务，严格检查依赖 |
 | A5 复用 A3 的检索结果 | 共同盲区 | 独立检索 ≥10 次并记录检索词（§9.2） |
+| 把机械 C 规则当专业评审 | 文件齐全但方案可能错误 | 机械校验与 A5 语义评审分别留痕 |
 | 把 Markdown 当唯一产物 | 无法机器校验 | YAML 事实源 + 渲染件（C18） |
-| 子代理改别的阶段文件 | 版本与责任混乱 | 只写本阶段目录（C 规则 fail） |
-| 让子代理写 `workflow-manifest.yaml` | 越权推进状态 | 只有主线程与 controller 能写（K7） |
+| 子代理改别的阶段文件或全局状态 | 版本与责任混乱，可能自我放行 | 只写本任务范围；全局状态仅 A0 操作技能写入 |
+| A0 默认同意或自动关闭人工问题 | 人工门禁失效 | 必须取得实名、明确、可审计的决定 |
 ## 3. 基础设施
 
 ### 3.1 能力清单
@@ -275,10 +402,10 @@ next: "A0 校验 C03，随后进入 G2"
 | INF-02 | 规范库（编码规范、SaaS 规范、领域规则） | 仓库内 Markdown，纳入 `ART-01` | 已有 | 缺规范 → `checklist` 置 `not_applicable` 并写理由 |
 | INF-03 | 框架封装知识（公司自研 Starter / 拦截器 / 工具类） | Skill + 仓库文档 | 部分（需补） | A4 只能按通用 Spring 习惯设计，公共封装偏差必须走 ADR |
 | INF-04 | 运行时证据（Trace / SQL 日志 / 配置中心 / 灰度开关只读查询） | skill + mcp | **未建设** | `include_runtime_evidence=off`，相关结论一律 `needs_runtime_confirm` |
-| INF-06 | 规则执行与校验 | `etp-awf-controller` 子代理 + CI 的 JSON Schema 校验 | 部分（见 §4.6） | 脚本无法判定的条目转人工，**不得默认通过** |
+| INF-06 | 规则执行与校验 | WF1/WF2 的确定性校验适配器 + CI 的 JSON Schema 校验 | 待补齐适配器（见 §4.6） | 脚本无法判定的条目转人工，**不得默认通过** |
 | INF-07 | 文档渲染 | 阶段子代理按模板渲染 Markdown | 已有（人工校核） | 渲染件与事实源不一致由 C18 拦截 |
 | INF-08 | 代码检索能力 | Grep / Glob / Read / Git（平台内置） | 已有 | — |
-| INF-09 | 回归评测集（历史 US + 人工标注影响集） | 数据集 + 评测脚本 | **二期** | M9/M10 不可用（§1.5） |
+| INF-09 | 回归评测集（历史 US + 人工标注影响集） | 数据集 + 评测脚本 | **二期** | M9/M10 不可用（§1.4） |
 | INF-11 | 契约差异检查 | 对比改动前后的 Controller 签名 / DTO / MQ 消息体 / Feign 接口 | 人工 + 脚本辅助 | 契约类触点必须两侧证据，否则 `evidence_gap` |
 
 
@@ -358,8 +485,8 @@ C18 = (render.version == source.version)
 
 | 强度 | 含义 | 执行者 | 未通过时 |
 | --- | --- | --- | --- |
-| **A（自动）** | 字段存在性、集合包含、相等比较、ID 闭合 | A0 执行层脚本 | 直接 FAIL，阻断推进 |
-| **B（半自动）** | 需要读取代码/文档内容做模式匹配 | A0 执行层 + 正则/结构解析 | FAIL 并列出待人工确认项 |
+| **A（自动）** | 字段存在性、集合包含、相等比较、ID 闭合 | Workflow 的确定性校验适配器 | 直接 FAIL，阻断推进 |
+| **B（半自动）** | 需要读取代码/文档内容做模式匹配 | Workflow 调用适配器做正则/结构解析；语义问题交 A5 | FAIL 并列出待人工确认项 |
 | **C（人工）** | 需要业务判断（如"这个影响是否成立"） | 门禁审批人 | 必须显式给结论，不给不允许推进 |
 
 **判定时点**也必须标注：
@@ -499,9 +626,9 @@ due: 2026-12-01
 
 #### 4.6.1 执行者
 
-- **A0 执行层（`etp-awf-controller` 子代理）** 执行 A/B 强度的规则，结果写入 `00-workflow/workflow-report.md` 的 `checks[]`，每条 `{id, passed, evidence, note}`。
-- **子代理自检不能替代 A0 结论**。A1–A5 可以在自己的产物里写 `self_check`，但只有 A0 的结论计入 C 规则。这条是防"自批"的关键。
-- **C 强度（人工）** 由门禁审批人给结论，写进 `approvals`。
+- **WF1/WF2 的确定性校验适配器**执行 A/B 强度规则，Workflow 收集结果并通过 A0 的操作入口写入 `00-workflow/workflow-report.md` 的 `checks[]`，每条 `{id, passed, evidence, note}`。
+- **专业自检不能替代独立校验**。A1–A5 可以在自己的产物里写 `self_check`，但只有 Workflow 校验适配器的结果计入机械 C 规则，A5 的独立检索负责语义复核。这条是防“自批”的关键。
+- **C 强度（人工）**由门禁审批人给结论，A0 取得实名、明确决定后写进 `approvals`。A0 和 Workflow 均无权替人作出决定。
 
 #### 4.6.2 执行时机
 
@@ -521,8 +648,8 @@ due: 2026-12-01
 
 | 规则 | 本期执行方式 | 三期 |
 | --- | --- | --- |
-| C01–C04, C06–C09, C11–C12, C14–C19 | A0 子代理读 YAML 逐条断言 | CI 里用 JSON Schema + 脚本，脱离 LLM |
-| C05, C13, C20 | A0 子代理 + 正则/结构匹配 | 静态分析器 |
+| C01–C04, C06–C09, C11–C12, C14–C19 | Workflow 校验适配器读 YAML 逐条断言 | CI 里用 JSON Schema + 脚本，脱离 LLM |
+| C05, C13, C20 | Workflow 校验适配器 + 正则/结构匹配 | 静态分析器 |
 | C10 | 比对 `human_edits[]` 时间戳与 `approvals[].decided_at` | 同左（已经是机械判定） |
 | 语义级"结论是否成立" | A5 抽样 | 语义校验器（INF-05） |
 
@@ -540,7 +667,7 @@ due: 2026-12-01
 | 划分内容块并判定前后端归属 | 评价需求好坏 |
 | 登记获取缺口 `GAP-NNN` | 修改 US 原文 |
 
-**上下文白名单**：A1 只能读 US 标识、`etp-requirement-fetch` 技能、基线 `ART-01`、已有的 `01-source/`。**禁止读业务规范、禁止读代码、禁止读历史设计文档**。这条限制的目的：A1 一旦读了代码，就会把"现在的实现"当"需求应该的样子"写进快照。
+**上下文白名单**：A1 只能读 US 标识、`etp-requirement-fetch` 技能、基线 `ART-01`、L0/L1 平台与产品边界、已有的 `01-source/`。**禁止读代码、禁止读历史设计文档**，不得把代码现状当需求。L0/L1 是判断子产品与前后端归属的必要输入，不属于业务规则解释。
 
 ### 5.2 产物
 
@@ -619,13 +746,7 @@ C13 就是拦这个的：`frontend`/`out_of_scope` 必须有 `excluded[]` 理由
 
 #### 5.3.6 图片预算与分批
 
-单次调用读图上限 **30 张**。超过则按优先级分批：
-
-1. 正文直接引用的图（必须读完）
-2. 流程图 / 原型 / 表格
-3. 装饰图（可只记 `path` + `parse_status: unsupported`）
-
-某批读不完，登记 `GAP` 并在下一轮继续，**不得因超预算整体跳过**。
+单个 A1 实例一次调用读图上限 **30 张**。超过则按“正文直接引用 → 流程图/原型/表格 → 装饰图”排序，由 **WF1** 按不重叠的附件集合拆分多个任务，可并行派发多个 A1 实例；A1 不能自行续派，也不能声称“下一轮再读”。每个实例立即落盘自己负责的识读卡，WF1 检查任务是否覆盖全部附件、收集结果并交 A1 做必要的专业归并。未完成集合必须登记 `GAP`，**不得因超预算整体跳过**。
 
 ### 5.4 内容块与前后端范围
 
@@ -824,12 +945,12 @@ open_questions:
 9. `scope_errors[]` 未关闭
 10. `gaps[]` 未逐条处理且影响后端判断
 
-**通过时必须做的动作（由 A0 执行层写，不是子代理）**：
+**通过时的分工（A0、WF1、A2 不得互相替代）**：
 
-- 逐条 `pending` 的 `DEC` 必须选定 option
-- 对应规则改 `decision_status=confirmed`、`source.type=human`、`confirmation_required=false`
-- 生成 `A2-002`（版本 +1），旧版本标 `SUPERSEDED`
-- 写 `approvals.G1 = {status: APPROVED, approver: <真实姓名>, decided_at, decisions, accepted_gaps}`
+1. A0 向审批人展示待决策项，记录真实姓名、明确选择和时间，不直接修改需求产物。
+2. A0 恢复 WF1，由 A2 按人工决定更新 DEC、规则来源和确认状态，生成 `A2-002`（版本 +1），旧版本标 `SUPERSEDED`。
+3. WF1 的校验适配器复核 C01/C02/C09 与版本一致性。
+4. 校验通过后，A0 通过操作技能写入 `approvals.G1 = {status: APPROVED, approver: <真实姓名>, decided_at, decisions, accepted_gaps}`，再启动 WF2。
 
 **`PARTIALLY_APPROVED` 的严格限制**：
 
@@ -989,7 +1110,7 @@ accepted_gaps:
 | 设计实现方案 `DESIGN-NNN` | 改需求（回 A2） |
 | 写 ADR 记录关键决策 | 改影响范围（回 A3） |
 | 列文件变更清单 | 写业务代码 |
-| 设计迁移、兼容、可观测、回滚 | 替代 A0 的阻断结论 |
+| 设计迁移、兼容、可观测、回滚 | 决定流程状态、替代人工审批或自行计算 ART-43 覆盖矩阵 |
 
 **上下文白名单**：`ART-20/21/22`、`ART-30/31/32`、框架封装知识、项目检查项技能。**不得读 A5 的评审报告**（本轮内）。
 
@@ -1153,8 +1274,8 @@ rows:
 **要求**：
 
 1. `status=Missing` 必须有 `note`（C17），否则视为漏覆盖。
-2. 覆盖矩阵由 A4 **自述**，由 A0 **复算**（C17 校验每行可定位）。V3 让 Gate Engine 全自动算，但本期没有该组件；本版用"自述 + 复算"折衷，比纯自述强，比全自动弱，且诚实。
-3. **覆盖率不设统一阈值**。`Missing` 有合理理由就是可接受的；强行要求 100% 会逼出假覆盖。
+2. A4 只提供设计项、需求/影响引用和文件清单，**不自行计算或声明最终覆盖矩阵**。WF2 的确定性校验适配器基于 A2/A3/A4 事实源机械生成并复算 `ART-43`，检查引用与章节定位；A5 独立复核其语义覆盖是否真实。Workflow 不补写缺失的设计理由，`Missing` 的专业说明由 A4 提供、是否接受由人在 G3 决定。
+3. **覆盖率不设统一阈值**。`Missing` 有合理理由才可提交 G3 裁决；强行要求 100% 会逼出假覆盖，机械矩阵也不能替代 A5 对“是否真正覆盖”的判断。
 
 ### 8.9 设计检查项
 
@@ -1266,13 +1387,13 @@ conditions:
 
 ### 9.6 回流与轮次
 
-| 问题类型 | 回流目标 | 计数器 | 上限 |
-| --- | --- | --- | --- |
-| 需求问题（规则错/缺/多） | A2（范围错误回 A1） | `baseline_rerun_count` | 1 |
-| 影响遗漏 | A3 | `impact_rerun_count` | 1 |
-| 设计问题 | A4 | `revision_round` | 2 |
+| 问题类型 | Workflow 的处理 | 回流目标 | 计数器 | 上限 |
+| --- | --- | --- | --- | --- |
+| 需求问题（规则错/缺/多） | WF2 返回 `RETURN_TO_WF1`，A0 显式恢复 WF1 | A2（范围错误回 A1） | `baseline_rerun_count` | 1 |
+| 影响遗漏 | WF2 定向重派，重跑受影响下游 | A3 | `impact_rerun_count` | 1 |
+| 设计问题 | WF2 定向重派，随后重新整合并交 A5 | A4 | `revision_round` | 2 |
 
-超过上限 → `BLOCKED` + 写 `05-review/DISPUTE.md`（争议报告：分歧点、双方理由、需要谁裁决）。**不是"再试一次"，是"升级给人"。**
+A5 只提交修订指令，不自行启动返工；A0 只负责跨 Workflow 交接，不决定专业修订内容。超过上限 → `BLOCKED` + 写 `05-review/DISPUTE.md`（争议报告：分歧点、双方理由、需要谁裁决），A0 向人展示并等待明确裁决。**不是“再试一次”，是“升级给人”。**
 
 ### 9.7 A5 的退出条件
 
@@ -1289,7 +1410,7 @@ conditions:
 
 | 纪律 | 说明 |
 | --- | --- |
-| **只有主线程命令能写审批记录** | 子代理无写权限（K7）。A5 不能给自己写 `APPROVED`。 |
+| **只有 A0 通过操作技能能写审批记录** | 人作出决定后由 A0 记录（K9）。A1–A5 与 Workflow 都不能写 `APPROVED`，A5 不能给自己放行。 |
 | **审批人必须是真实姓名** | 记 `approver: 张工`，不记 `approver_role: 架构师`。角色只是流程说明，责任要落到人。禁止代填、禁止"默认同意"、禁止"未回复记为通过"。 |
 | **审批对象是事实源** | 人批的是机器要消费的那份 YAML，Markdown 只作阅读辅助（C18 保证同源）。 |
 | **阻断项必须逐条清零** | 不是"整体感觉可以"，是逐条 `pass`。清单见各门禁。 |
@@ -1310,13 +1431,12 @@ conditions:
 
 **十条阻断项**（§6.7 已列，此处不重复）。
 
-**通过时必须执行的动作**（A0 执行层，紧接审批后）：
+**通过时必须执行的动作**（按职责顺序）：
 
-1. 逐条 `pending` 的 `DEC` 选定 option，写 `decided_by` / `decided_at`
-2. 相关规则改 `decision_status=confirmed`、`source.type=human`、`confirmation_required=false`
-3. **生成 `A2-002`**（版本 +1），旧 bundle 标 `SUPERSEDED`
-4. 写 `approvals.G1`
-5. 重跑 C01/C02/C09（新版本可能引入引用失配）
+1. 审批人逐条为 `pending` 的 `DEC` 选定 option；A0 记录 `decided_by` / `decided_at`，不替人选择。
+2. A0 恢复 WF1，A2 将相关规则改为 `decision_status=confirmed`、`source.type=human`、`confirmation_required=false`，并**生成 `A2-002`**（版本 +1），旧 bundle 标 `SUPERSEDED`。
+3. WF1 校验适配器重跑 C01/C02/C09（新版本可能引入引用失配）。
+4. 校验通过后，A0 通过操作技能写入 `approvals.G1`；WF1 冻结需求基线，A0 再启动 WF2。
 
 **`PARTIALLY_APPROVED`**：
 
@@ -1435,8 +1555,8 @@ approvals:
 | --- | --- | --- | --- | --- | --- |
 | ART-00 | 工作流清单 | A0 | 全体 | YAML | `00-workflow/` |
 | ART-01 | 分析基线 | 人工提供，A0 登记 | A1–A5 | YAML | `00-workflow/` |
-| ART-02 | 产物清单 | A0 | A0 | YAML | `00-workflow/` |
-| ART-03 | 工作流报告 | A0 | 人 | MD | `00-workflow/` |
+| ART-02 | 产物清单 | Workflow 校验适配器生成，A0 持久化 | A0 / WF1 / WF2 | YAML | `00-workflow/` |
+| ART-03 | 工作流报告 | Workflow 提供记录，A0 通过操作技能写入 | 人 | MD | `00-workflow/` |
 | ART-04 | 批次清单 | 人/A0 | A1–A5 | YAML | `00-workflow/` |
 | ART-10 | 需求快照包 | A1 | A2 | YAML | `01-source/` |
 | ART-11 | 后端范围 | A1 | A2 / G1 | MD | `01-source/` |
@@ -1449,7 +1569,7 @@ approvals:
 | ART-40 | 设计包 | A4 | A5 / G3 | YAML | `04-design/` |
 | ART-41 | 技术设计 | A4 | G3 | MD | `04-design/` |
 | ART-42 | ADR 集 | A4 | A5 / G3 | YAML（每 ADR 一个文件） | `04-design/adrs/` |
-| ART-43 | 覆盖矩阵 | A4 | A5 / G3 | YAML | `04-design/` |
+| ART-43 | 覆盖矩阵 | WF2 校验适配器机械生成；A4 提供说明，A5 独立复核 | A5 / G3 | YAML | `04-design/` |
 | ART-44 | 预期文件清单 | A4 | A5 / G3 / 占位登记 | YAML | `04-design/` |
 | ART-50 | 评审报告 | A5 | G3 | YAML | `05-review/` |
 | ART-51 | 评审报告（人读） | A5 | G3 | MD | `05-review/` |
@@ -1518,83 +1638,89 @@ US 原文块 (BLK-003)
 
 ---
 
-## 12. 状态机（14 状态，全部可达、全部有出口）
+## 12. 状态机（17 状态，全部可达、全部有出口）
 
 ### 12.1 设计原则
 
-1. **每个状态必须有入口、出口、守卫、失败去向**。V3 的 `BLOCKED`/`BASELINE_BUILDING`/`ESCALATED` 都是"进去了出不来"。
-2. **状态只表达"流程在哪"，不表达"问题多严重"**。V3 把 `ESCALATED`（严重程度）当成状态，导致与 `BLOCKED` 语义重叠。
-3. **状态数尽量少**。V3 的 19 个状态里有 5 个是"某一类退回"，本版把它们收敛为 `BLOCKED` + `blocked_reasons[].return_to`。
-4. **状态机与脚本 ROUTE 表一一对应**（14 个键），测试锁定 `tests/awf-workflow.test.mjs:69-83`。
+1. **每个状态必须有入口、出口、守卫、失败去向**；等待型状态必须能由明确的人工动作恢复。
+2. **状态只表达“流程在哪”，不表达“问题多严重”**。风险等级与流程状态分开记录。
+3. **两个 Workflow 共用同一底层状态机，不各造一套枚举**。§2.7 的架构状态只表达归属与人工等待，实际状态集以 `orchestration-rules.md` §1 的 17 状态为唯一事实源。
+4. **WF1/WF2 的路由合计覆盖这 17 个状态**，跨 Workflow 迁移只能经 A0 交接；一致性测试比对路由键集合，而不是只测某一次顺利执行。
 
 ### 12.2 状态定义
 
-| # | 状态 | 含义 | 必须存在的产物 | 允许的下一状态 |
-| --- | --- | --- | --- | --- |
-| 1 | `CREATED` | US 已登记，基线未确认 | `ART-00` | `BASELINE_CONFIRMED`、`BLOCKED` |
-| 2 | `BASELINE_CONFIRMED` | 基线四项已校验登记 | `ART-00`、`ART-01`、`ART-02` | `A1_RUNNING`、`BLOCKED` |
-| 3 | `A1_RUNNING` | 需求获取中 | `01-source/` 写入中 | `A2_RUNNING`、`BLOCKED` |
-| 4 | `A2_RUNNING` | 需求澄清中 | `02-requirement/` 写入中 | `WAITING_G1`（final）、`A3_RUNNING`（draft）、`A1_RUNNING`（范围错）、`BLOCKED` |
-| 5 | `WAITING_G1` | 等需求确认 | `ART-10/11/20/21/22` | `A3_RUNNING`（通过）、`A2_RUNNING`（退回）、`A1_RUNNING`（范围错）、`BLOCKED` |
-| 6 | `A3_RUNNING` | 影响分析中 | `03-impact/` 写入中 | `WAITING_G2`（final）、`A4_RUNNING`（draft）、`A2_RUNNING`（需补规则）、`BLOCKED` |
-| 7 | `WAITING_G2` | 等影响确认 | `ART-30/31/32` | `A4_RUNNING`（通过）、`A3_RUNNING`（退回）、`BLOCKED` |
-| 8 | `A4_RUNNING` | 技术设计中 | `04-design/` 写入中 | `A5_RUNNING`、`A3_RUNNING`（设计不下去）、`BLOCKED` |
-| 9 | `A5_RUNNING` | 独立评审中 | `05-review/` 写入中 | `WAITING_G3`（PASS/条件全关）、`DESIGN_REVISION`（FAIL 且轮次未满）、`BLOCKED`（轮次用尽） |
-| 10 | `DESIGN_REVISION` | 按修订指令回流 | `ART-52` + 目标阶段新版本 | 目标阶段 `*_RUNNING`、`BLOCKED` |
-| 11 | `WAITING_DEPENDENCY` | 等外部依赖（上游 US、图谱、运行时能力） | 依赖说明 | 原阶段 `*_RUNNING`、`BLOCKED` |
-| 12 | `WAITING_G3` | 等交付确认 | `ART-40/41/42/43/44/50/51` | `COMPLETED`（通过）、回 `A1/A2/A3/A4`（退回） |
-| 13 | `COMPLETED` | 交付完成，五 bundle 为 `final` | 全部 `final` + `frozen_at` | `A1/A2/A3/A4_RUNNING`（重开） |
-| 14 | `BLOCKED` | 阻断等待人工 | 阻断原因、必要的 `DISPUTE.md` | 人工指定阶段、`BASELINE_CONFIRMED` |
+| # | 状态 | 归属 | 含义与退出条件 |
+| --- | --- | --- | --- |
+| 1 | `CREATED` | A0 | US 已登记；人工基线、工作树与 L0/L1 校验通过后到 `BASELINE_CONFIRMED`，失败到 `BLOCKED` |
+| 2 | `BASELINE_CONFIRMED` | WF1 | 基线已登记；启动 A1 后到 `A1_RUNNING` |
+| 3 | `A1_RUNNING` | WF1 | 获取 US 与范围归属；C13/C14 通过到 `A2_RUNNING`，阻断缺口到 `BLOCKED` |
+| 4 | `A2_RUNNING` | WF1 | 需求澄清与结构化；C01/C02 通过后按模式到 `WAITING_G1` 或 `A3_RUNNING`，范围错误回 `A1_RUNNING` |
+| 5 | `WAITING_G1` | A0 / WF1 暂停 | 等 G1 决定；通过并由 A2 落回答复、校验后，由 A0 启动 WF2 到 `A3_RUNNING`，否则回 A1/A2 或阻断 |
+| 6 | `A3_RUNNING` | WF2 | 影响分析；到 `WAITING_RUNTIME_EVIDENCE`、`WAITING_G2`（需审批）或 `A4_RUNNING`（quick） |
+| 7 | `WAITING_RUNTIME_EVIDENCE` | A0 / WF2 暂停 | 等运行时通道或人工补证；恢复到 `A3_RUNNING`，不可恢复到 `BLOCKED` |
+| 8 | `WAITING_G2` | A0 / WF2 暂停 | 等 G2 决定；通过到 `A4_RUNNING`，退回到 `A3_RUNNING` |
+| 9 | `A4_RUNNING` | WF2 | 技术设计、专项整合与机械校验；通过到 `A5_RUNNING`，失败按修订规则返工或阻断 |
+| 10 | `A5_RUNNING` | WF2 | 独立评审；到 `WAITING_G3`、`CONDITIONAL_RESOLUTION`、`DESIGN_REVISION` 或 quick 的 `COMPLETED_AUTO` |
+| 11 | `CONDITIONAL_RESOLUTION` | A0 / WF2 暂停 | 等待条件逐项关闭并重新评审；通过后到 `WAITING_G3` 或 `COMPLETED_AUTO` |
+| 12 | `DESIGN_REVISION` | WF2；跨域经 A0 | 按 ART-52 定向返工；需求问题由 A0 交回 WF1，其余由 WF2 回 A3/A4 |
+| 13 | `WAITING_DEPENDENCY` | 当前 Workflow 暂停 | 等上游 US 或冲突裁决；解除后回原阶段，超时到 `BLOCKED` |
+| 14 | `WAITING_G3` | A0 / WF2 暂停 | 等交付确认；通过到 `COMPLETED`，退回按 `return_to` 经 A0 回到相应 Workflow |
+| 15 | `COMPLETED_AUTO` | A0 | quick 非正式完成、禁交付；只有人显式升级模式才到 `WAITING_G1` 补审 |
+| 16 | `COMPLETED` | A0 | 正式完成并冻结；重开必须判定失效范围和重开门禁 |
+| 17 | `BLOCKED` | A0 | 等人工解除；记录恢复 Workflow、恢复点、解决人和理由 |
 
-### 12.3 关键转换（27 条，含 V3 十处死锁/无出口/绕过门禁的修复）
+### 12.3 关键转换与调度责任
 
-| # | 从 | 到 | 守卫 | 失败去向 | 修复点 |
-| --- | --- | --- | --- | --- | --- |
-| T1 | CREATED | BASELINE_CONFIRMED | 基线四项齐全且校验通过 | BLOCKED（缺项） | V3 `BASELINE_BUILDING` 无出边，本版删除该状态：基线由人工提供，A0 不建基线 |
-| T2 | BASELINE_CONFIRMED | A1_RUNNING | 派发 A1 | — | — |
-| T3 | A1_RUNNING | A2_RUNNING | C13/C14 通过且无阻断性 gap | BLOCKED（有阻断性 gap） | — |
-| T4 | A1_RUNNING | BLOCKED | 存在 `impact=影响后端判断` 的 gap | — | — |
-| T5 | A2_RUNNING | WAITING_G1 | `final` + C01/C02 通过 | 留原状态 | — |
-| T6 | A2_RUNNING | A3_RUNNING | `draft` | — | — |
-| T7 | A2_RUNNING | A1_RUNNING | 上报 `scope_errors[]` | — | — |
-| T8 | WAITING_G1 | A3_RUNNING | `APPROVED` + 决策已回写 + 生成 A2 新版本 | 留原状态 | V3 `G1_PARTIALLY_APPROVED` 无出边；本版 `PARTIALLY_APPROVED` 停留原状态 |
-| T9 | WAITING_G1 | A2_RUNNING | `REJECTED` + `rejected_to=A2` | — | — |
-| T10 | WAITING_G1 | A1_RUNNING | `REJECTED` + `rejected_to=A1` | — | — |
-| T11 | A3_RUNNING | WAITING_G2 | `final` + C03 通过 **（不要求"无 BLOCKER"）** | 留原状态 | **V3 F-02 死锁修复**：BLOCKER 必须能进 G2 被裁决 |
-| T12 | A3_RUNNING | A3_RUNNING（自环） | 证据缺失需补：`evidence_retry_count++` | 上限 2 → BLOCKED | **V3 F-16 修复**：FAILED 但非 BLOCKER 有合法出边 |
-| T13 | A3_RUNNING | A4_RUNNING | `draft` | — | — |
-| T14 | WAITING_G2 | A4_RUNNING | `APPROVED`（含 BLOCKER 已处置） | 留原状态 | — |
-| T15 | WAITING_G2 | A3_RUNNING | `REJECTED` | — | — |
-| T16 | A4_RUNNING | A5_RUNNING | C05/C06/C07/C11/C15/C17/C18/C19/C20 通过 | 留原状态 | — |
-| T17 | A5_RUNNING | WAITING_G3 | `PASS`，或 `CONDITIONAL_PASS` 且 `conditions` 全 `closed` | 留原状态 | **D13 修复**：`CONDITIONAL_PASS` 条件未关不得进 G3（仓库 `awf.js:462` 直接放行是错的） |
-| T18 | A5_RUNNING | DESIGN_REVISION | `FAIL` 且 `revision_round < 2` | 轮次满 → BLOCKED | — |
-| T19 | DESIGN_REVISION | 目标阶段 | `ART-52` 已逐条回应 + 目标阶段新版本已生成 | — | V3 三个 `*_REVISION` 状态收敛为这一个 |
-| T20 | A5_RUNNING | BLOCKED | `FAIL` 且 `revision_round >= 2`，写 `DISPUTE.md` | — | V3 `ESCALATED` 无回边；本版用 `BLOCKED` + `blocked_reasons[].return_to` 恢复到任意阶段 |
-| T21 | WAITING_G3 | COMPLETED | 七条前置 + 三条额外前置全通过 | 留原状态 | — |
-| T22 | WAITING_G3 | A1/A2/A3/A4_RUNNING | `REJECTED` + `rejected_to` | — | — |
-| T23 | COMPLETED | A1/A2/A3/A4_RUNNING | **先按 `human_edits` 与变更类型判定最早受影响阶段**；清除 `frozen_at` 与 G3 记录；若命中最上游则**G1 必须重开** | — | **V3 #26 修复**：V3 从 COMPLETED 直接进 A2 且不重开 G1，等于绕过需求确认 |
-| T24 | 任意 | WAITING_DEPENDENCY | 上游 US 未冻结、图谱不可用超 `lag_policy`、运行时能力缺失且 `include_runtime_evidence=required` | — | V3 `WAITING_RUNTIME_EVIDENCE` 只覆盖一种情况，本版合并 |
-| T25 | WAITING_DEPENDENCY | 原阶段 | 依赖解除 | BLOCKED（超期） | — |
-| T26 | 任意 | BLOCKED | 人工阻断、计数超限、门禁超时升级、依赖超期 | — | — |
-| T27 | BLOCKED | 人工指定阶段 | `blocked_reasons[].resolution` 非空且写 `resolved_by` | — | **V3 F-15 修复**：BLOCKED 有明确恢复路径 |
+| # | 从 → 到 | 守卫 | 调度责任 |
+| --- | --- | --- | --- |
+| T1 | CREATED → BASELINE_CONFIRMED | 人工基线、工作树、知识层校验通过 | A0 提供材料；WF1 校验适配器检查；A0 记录状态 |
+| T2 | BASELINE_CONFIRMED → A1_RUNNING | WF1 已启动 | WF1 派发 A1，A0 不代替获取 |
+| T3 | A1_RUNNING → A2_RUNNING | C13/C14 通过且无阻断性获取缺口 | WF1 路由 |
+| T4 | A1_RUNNING → BLOCKED | 缺口影响后端判断且无法补齐 | WF1 停点；A0 组织补料 |
+| T5 | A2_RUNNING → WAITING_G1 | `iterative`/`final` + C01/C02 通过 | WF1 停点；A0 执行 G1 |
+| T6 | A2_RUNNING → A3_RUNNING | quick + C01/C02 通过 | WF1 返回草稿基线；A0 启动 WF2，标记未评审 |
+| T7 | A2_RUNNING → A1_RUNNING | 上报 `scope_errors[]` | WF1 内部返工，不跨 Workflow |
+| T8 | WAITING_G1 → A3_RUNNING | G1 `APPROVED` + A2 已生成确认版本 + 校验通过 | A0 记录人决定，WF1 完成，A0 启动 WF2 |
+| T9/T10 | WAITING_G1 → A2/A1_RUNNING | `REJECTED` + `rejected_to` | A0 恢复 WF1，WF1 定向重派 |
+| T11 | A3_RUNNING → WAITING_G2 | C03 等适用规则通过；**不要求“无 BLOCKER”** | WF2 停点；A0 把 BLOCKER 交 G2 处置 |
+| T12 | A3_RUNNING → A3_RUNNING | 补证重试且次数未超限 | WF2 记录轮次并定向重派 |
+| T13 | A3_RUNNING → A4_RUNNING | quick + 适用校验通过 | WF2 路由，保留未评审标记 |
+| T14 | WAITING_G2 → A4_RUNNING | G2 `APPROVED`，BLOCKER 已处置 | A0 记录决定并恢复 WF2 |
+| T15 | WAITING_G2 → A3_RUNNING | G2 `REJECTED` | A0 恢复 WF2，WF2 重派 A3 |
+| T16 | A4_RUNNING → A5_RUNNING | C05/C06/C07/C11/C15/C17/C18/C19/C20 通过 | WF2 冻结设计版本并派发 A5 |
+| T17 | A5_RUNNING → WAITING_G3 | `PASS`，或条件已关闭且 A5 复审通过 | WF2 停点；A0 执行 G3 |
+| T18 | A5_RUNNING → CONDITIONAL_RESOLUTION | `CONDITIONAL_PASS` 且条件未全关 | WF2 停点；A0 组织落实，A5 复审 |
+| T19 | A5_RUNNING → DESIGN_REVISION | `FAIL` 且轮次未满 | WF2 读取 ART-52，决定固定路由，不做专业修订 |
+| T20 | DESIGN_REVISION → A3/A4_RUNNING | 目标版本已失效且修订指令已传递 | WF2 内部定向返工，完成后必须重跑 A5 |
+| T21 | DESIGN_REVISION → A1/A2_RUNNING | 问题确属需求或范围 | WF2 返回 `RETURN_TO_WF1`；A0 显式交接，禁止嵌套调用 |
+| T22 | A5_RUNNING → BLOCKED | 返工轮次用尽，DISPUTE 已写 | WF2 停点；A0 升级给人 |
+| T23 | WAITING_G3 → COMPLETED | 交付前置、门禁和校验全通过 | A0 记录 G3，核验交付许可后正式交付 |
+| T24 | WAITING_G3 → A1/A2/A3/A4_RUNNING | G3 `REJECTED` + `rejected_to` | A0 恢复到 WF1 或 WF2；不得直接改专业产物 |
+| T25 | 任意 → WAITING_DEPENDENCY → 原阶段 | 依赖未解除 / 依赖已解除 | 当前 Workflow 停点；A0 跟进依赖 |
+| T26 | 任意 → BLOCKED | 人工阻断、计数超限、不可恢复异常 | Workflow 记录原因并停点；A0 协调恢复 |
+| T27 | BLOCKED → 人工指定状态 | 解决人、恢复 Workflow、恢复点与理由齐全 | 仅 A0 通过操作技能恢复；专业 Subagent 无权恢复 |
 
-### 12.4 状态迁移的五条规则
+### 12.4 状态迁移的七条规则
 
-1. **只有主线程命令与 A0 执行层能改 `status`**。子代理只写产物文件。
-2. **每次迁移写 `ART-03` 的 `transitions[]`**：`{at, from, to, reason, operator, checks[]}`。
-3. **守卫不满足不得迁移**，保持原状态并在 `ART-03` 记 `failed_transition{from,to,reason}`。不允许"先过去再补"。
-4. **同状态可重复进入**（如 A3 自环），但每次必须递增产物版本。
-5. **迁移前必须重跑适用的 C 规则**（§4.6.2 的"状态迁移前"行），不允许复用上次的 `checks[]`。
+1. **只有 A0 通过操作技能能改全局 `status` 与 `orchestration`**。Workflow 只提交迁移建议，专业 Subagent 只写产物文件。
+2. **每次迁移写 `ART-03` 的 `transitions[]`**：`{at, from, to, run_id, reason, operator, checks[]}`。人工决定必须同时写 `approvals`。
+3. **守卫不满足不得迁移**，保持原状态并记 `failed_transition{from,to,reason}`，不允许“先过去再补”。
+4. **迁移请求带 `run_id` 与输入版本**；过期运行返回的结果不得覆盖新运行或人工决定。
+5. **同状态可重复进入**，但只有内容实际变化才递增产物版本，避免无效重试制造版本膨胀。
+6. **迁移前重跑适用的 C 规则**，不复用上一次的 `checks[]`。
+7. **跨 Workflow 必须经过 A0**，跨阶段返工必须带修订指令；A1–A5 不能自行跳转。
 
 ### 12.5 状态与门禁的对应
 
-| 门禁 | 通过后 | 退回后 |
-| --- | --- | --- |
-| G1 | `A3_RUNNING` | `A2_RUNNING`（范围问题 → `A1_RUNNING`） |
-| G2 | `A4_RUNNING` | `A3_RUNNING` |
-| G3 | `COMPLETED`（五 bundle 置 `final`） | 按 `return_to` 回 `A1/A2/A3/A4` |
+| 门禁 | 所属 Workflow / 协同者 | 通过后 | 退回后 |
+| --- | --- | --- | --- |
+| G1 | WF1 暂停，A0 组织审批 | A0 启动 WF2，进入 `A3_RUNNING` | A0 恢复 WF1，到 `A2_RUNNING`（范围问题到 `A1_RUNNING`） |
+| G2 | WF2 暂停，A0 组织审批 | 恢复 WF2，进入 `A4_RUNNING` | 恢复 WF2，进入 `A3_RUNNING` |
+| G3 | WF2 暂停，A0 组织审批与交付 | 进入 `COMPLETED`，A0 正式交付 | A0 按 `return_to` 恢复 WF1 或 WF2 |
 
-### 12.6 增量重跑（12 类变化，统一口径）
+### 12.6 增量重跑（按变化分类，统一口径）
+
+变化分类与失效判定以 `orchestration-rules.md` §4 为事实源；本节说明 A0 与双 Workflow 如何承接，不另立一套重跑规则。
 
 | 变化 | 类型 | 重跑范围 | 重置门禁 |
 | --- | --- | --- | --- |
@@ -1613,16 +1739,16 @@ US 原文块 (BLK-003)
 
 **失效处理八步**：
 
-1. 上游 bundle 版本 +1，旧版本留 git（不覆盖）。
-2. 下游 bundle 置 `artifact.status: STALE`，并在 `ART-02` 记录。
-3. `ART-00.stale[]` 追加 `{stage, ref, reason, at}`。
-4. `*_text` 类型：生成新版本、重渲染、更新 `render_revision`、写 `human_edits[]`（`type: text`，`recheck_gate: null`），**不重跑、不重置门禁**。
-5. 重置门禁（按上表）。
-6. 人工修改写 `human_edits[]`，含类型、时间、需重验门禁。
-7. 状态迁到**最早受影响阶段**（不是全部重来）。
-8. 批次模式下，若影响下游 US，在 `ART-04` 标 `needs_review`。
+1. Workflow 校验适配器基于 diff、文件 hash 与版本引用计算受影响范围，不做业务语义猜测。
+2. 专业 Subagent 生成内容变化后的新 bundle，旧版本留 git（不覆盖）；只校验登记不伪增专业版本。
+3. 下游 bundle 置 `artifact.status: STALE`，并在 `ART-02` 记录。
+4. A0 通过操作技能向 `ART-00.stale[]` 追加 `{stage, ref, reason, at, run_id}`。
+5. `*_text` 类型只重渲染、更新 `render_revision` 并写 `human_edits[]`；语义变化必须重派对应专业 Subagent。
+6. A0 按事实源规则重置受影响门禁，Workflow 不自行清除审批。
+7. 命中 A1/A2 时，A0 恢复 WF1；命中 A3–A5 时恢复 WF2；从**最早受影响阶段**继续，下游按依赖重跑。
+8. 批次模式下若影响其他 US，A0 只在 `ART-04` 登记 `needs_review`，不由 Subagent 直接改排程。
 
-**判断不了怎么办**：读 `git diff` 或 `human_edits[]` 的字段摘要，按上表对照分类；仍判不了，按最严重处理（`source`）并说明理由。**不允许"一律全量重跑"**——那等于没有增量重跑。
+**判断不了怎么办**：适配器先读 `git diff` 和 `human_edits[]` 的字段摘要；仍无法机械分类时停点交 A0，由人确认变化类别，不得由 Workflow 猜测语义，也不得默认“一律全量重跑”。
 
 ### 12.7 人工修改的处理
 
@@ -1644,7 +1770,7 @@ US 原文块 (BLK-003)
 
 ③ 变更 diff 只涉及 `description` / `notes` / `reason` 三类的自然语言字段。任一条不满足即按语义变更处理。
 
-**判定由 A0 执行层的字段级 diff 给出，不由模型"感觉"**。
+**字段级 diff 由 Workflow 校验适配器给出；无法机械判定的语义变化交 A0 请人确认，不由模型“感觉”，更不能直接改专业产物。**
 
 ---
 
@@ -1657,12 +1783,12 @@ US 原文块 (BLK-003)
 | 1 | US 取不到 | `etp-requirement-fetch` 失败 | `BLOCKED` | 缺哪个 URL/权限，需要谁开通 |
 | 2 | 附件缺失 | `assets[]` 与链接不符 | 记 `GAP`，A1 继续 | 缺哪个附件，影响哪些块 |
 | 3 | 图片无法识别 | `parse_status ∈ unreadable/unsupported` | 记 `GAP` + `missing_parts`；影响后端判断则 `BLOCKED` | 哪张图、缺什么、需要谁补 |
-| 4 | 图片超 30 张 | 计数 | 分批，未读的记 `GAP` | 已读 N 张，剩 M 张待下一轮 |
+| 4 | 图片超 30 张 | WF1 按附件集合计数与切分 | 派发不重叠的 A1 并行任务，未覆盖的记 `GAP` | 已读 N 张，剩 M 张待 WF1 补派 |
 | 5 | 图谱不可用 | 查询超时/报错 | 降级纯静态检索，`evidence.type` 降级 | 哪些结论因此降级 |
 | 6 | 图谱落后超 `lag_policy` | 版本对比 | `.capabilities.knowledge_graph=false`，C12 FAIL | 落后多少 commit，需重建 |
 | 7 | 图谱与代码不符 | A3 静态复核/A5 独立检索 | 代码为准，记 `graph_drift[]` | 哪个节点漂移 |
 | 8 | 运行时证据不可用 | 只读查询失败 | 记 `needs_runtime_confirm` + `evidence_gap` | 哪些触点缺运行时证据 |
-| 9 | 规则执行无法判定 | A0 校验遇到歧义 | 降级强度 C，列待人工确认 | 具体哪条、需要什么判断 |
+| 9 | 规则执行无法判定 | Workflow 校验遇到歧义 | 停点交 A0，列待人工确认，不默认通过 | 具体哪条、需要什么判断 |
 | 10 | 子代理空返回 | `null` | 重试 1 次 | 第二次仍空 → `BLOCKED` |
 | 11 | 子代理越界写文件 | 目录比对 | C 规则 FAIL，产物回滚 | 写了哪个不该写的文件 |
 | 12 | 达到 `maxActions` | 脚本计数 | `status: max_actions` 停 | 再执行 `/etp-awf-run` 继续 |
@@ -1756,25 +1882,39 @@ docs/awf/US-2026-001/
 
 | # | 条件 | 校验方 |
 | --- | --- | --- |
-| 1 | 目录齐全，六个目录都有内容 | A0 |
-| 2 | 全部必填字段非空 | A0 |
-| 3 | 引用闭合：所有 `*_ref` / `rule_ids` / `references` 指向存在 | C09/C11 |
-| 4 | 版本与 `sha256` 一致，`ART-02` 可查到每个文件 | C18 |
-| 5 | 无 `STALE` 产物 | A0 |
-| 6 | A5 无 `status=open` 的 `blocking` 问题 | C08 |
-| 7 | 检查项全部有结论，`not_applicable` 有理由 | C15 |
-| 8 | G1、G2、G3 均为 `APPROVED`（非 `PARTIALLY`） | A0 |
-| 9 | 无 `DRAFT` 标记 | A0 |
-| 10 | 批次模式：`ART-04` 冲突全关 | C16 |
-| 11 | 需求获取：C13、C14 通过 | A0 |
-| 12 | 需求完整：C01、C02 通过 | A0 |
-| 13 | 影响完整：每个 `mandatory` 有 ≥1 有效证据；C03 通过 | A0 |
-| 14 | 设计完整：C05 两段（design + file）通过；C06 全覆盖 | A0 |
-| 15 | 契约与迁移：C07、C20 通过；`compatibility.deviations` 全部有 `waiver_ref` | A0 + 架构师 |
+| 1 | 目录齐全，六个目录都有内容 | WF1/WF2 校验适配器 |
+| 2 | 全部必填字段非空 | WF1/WF2 校验适配器 |
+| 3 | 引用闭合：所有 `*_ref` / `rule_ids` / `references` 指向存在 | Workflow C09/C11 |
+| 4 | 版本与 `sha256` 一致，`ART-02` 可查到每个文件 | Workflow C18 |
+| 5 | 无 `STALE` 产物 | Workflow 核验，A0 确认交付许可 |
+| 6 | A5 无 `status=open` 的 `blocking` 问题 | Workflow C08 + A5 专业复核 |
+| 7 | 检查项全部有结论，`not_applicable` 有理由 | Workflow C15 + A5 语义复核 |
+| 8 | G1、G2、G3 均为 `APPROVED`（非 `PARTIALLY`） | 人审批，A0 核验记录 |
+| 9 | 无 `DRAFT` 标记 | Workflow 核验，A0 确认交付许可 |
+| 10 | 批次模式：`ART-04` 冲突全关 | Workflow C16，A0 协调冲突裁决 |
+| 11 | 需求获取：C13、C14 通过 | WF1 校验适配器 |
+| 12 | 需求完整：C01、C02 通过 | WF1 校验适配器 |
+| 13 | 影响完整：每个 `mandatory` 有 ≥1 有效证据；C03 通过 | WF2 校验适配器 + A5 独立复核 |
+| 14 | 设计完整：C05 两段（design + file）通过；C06 全覆盖 | WF2 校验适配器 + A5 独立复核 |
+| 15 | 契约与迁移：C07、C20 通过；`compatibility.deviations` 全部有 `waiver_ref` | WF2 校验适配器 + A5 + 架构师 |
 
-**附加一条非 DoD 但重要的检查**：`ART-43` 的 `Missing` 行必须每条有 `note`，且 G3 的 `notes` 里明确提到"已知 N 处未覆盖，已接受"。
+**附加一条非 DoD 但重要的检查**：`ART-43` 的 `Missing` 行必须每条有 `note`，且 G3 的 `notes` 里明确提到“已知 N 处未覆盖，已接受”。
 
-### 14.3 `draft` 与 `final` 的区别
+### 14.3 A0 最终交付
+
+A0 是唯一的正式交付入口。WF2 返回 `READY_FOR_DELIVERY` 后，A0 只能依据已登记的校验和人工审批结果组织交付，不得临时改写设计内容。
+
+| 交付项 | 内容 | 来源 |
+| --- | --- | --- |
+| 需求基线 | 后端范围、规则、AC、已确认决策和未决事项 | WF1 冻结版本 + G1 |
+| 影响与风险 | 触点、证据、风险等级、接受的缺口及缓解措施 | WF2 的 A3 + G2 |
+| 技术设计 | 技术设计正文、ADR、文件清单、迁移/兼容/回滚 | WF2 的 A4 |
+| 覆盖与评审 | ART-43、A5 结论、条件关闭记录、已知限制 | Workflow 校验适配器 + A5 |
+| 审批与交付摘要 | G1/G2/G3、版本、frozen_at、交付说明 | A0 的流程记录与汇总 |
+
+若交付校验失败或人未批准，A0 返回明确的恢复建议与目标 Workflow，不输出“已完成”。若用户临时提出新需求或设计意见，A0 启动变更/重跑流程，不亲自补写对应专业产物。
+
+### 14.4 `draft` 与 `final` 的区别
 
 | 项 | `draft` | `final` |
 | --- | --- | --- |
@@ -1790,37 +1930,41 @@ docs/awf/US-2026-001/
 
 ---
 
-## 16. 验收与度量
+## 15. 验收与度量
 
-### 16.1 一期验收清单
+### 15.1 一期验收清单
 
 | 项 | 标准 | 验证方式 |
 | --- | --- | --- |
-| 流程可跑 | 从 `/etp-awf-start` 到 `COMPLETED` 无人工改文件 | 实跑 3 个 US |
+| 流程可跑 | A0 依次启动 WF1、WF2，从初始化到 `COMPLETED` 无人工改专业产物 | 实跑 3 个 US |
+| 职责隔离 | A0 不做专业产出，Workflow 不做语义推理，Subagent 不改全局状态 | 权限测试 + 越界负例 |
+| 固定编排 | 只有 WF1/WF2 两个业务 Workflow；阶段、依赖、停点与返工路径可静态审查 | DAG 与状态映射测试 |
+| 并行有效 | 同阶段独立任务可并行；输入版本不一致或写范围相交时禁止并行 | 并行调度测试 |
+| 返工闭环 | WF2 可定向回 A3/A4；需求问题经 A0 回 WF1；恢复后下游按依赖重跑 | 跨 Workflow 返工演练 |
 | 门禁有效 | 故意造 1 个缺 AC 的需求，G1 必须拦下 | 负例测试 |
-| 证据有效 | 故意造 1 条假 `file:line`，A0 校验必须 FAIL | 负例测试 |
+| 证据有效 | 故意造 1 条假 `file:line`，Workflow 校验必须 FAIL | 负例测试 |
 | 独立评审有效 | A5 至少报出 1 个 A3 未识别的触点（M5） | 统计 5 个 US |
 | 可追溯 | 任取 1 条规则，能查到文件清单 | 手工抽查 |
-| 可恢复 | 制造 1 次 `BLOCKED`，按 `return_to` 成功恢复 | 演练 |
+| 可恢复 | 制造 1 次 `BLOCKED`，A0 按 `return_to` 恢复到正确 Workflow | 演练 |
 | 版本不覆盖 | 任意 bundle 的历史版本可查 | 查 git |
 
-### 16.2 指标采集点
+### 15.2 指标采集点
 
 | 指标 | 采集点 | 频率 | 责任人 |
 | --- | --- | --- | --- |
-| M1 C 规则通过率 | `ART-03.checks[]` | 每阶段 | A0 |
-| M2 引用失效率 | C09/C11 结果 | 每阶段 | A0 |
-| M3 覆盖缺口数 | `ART-43` 复算 | 每 US | A0 |
-| M4 双产物一致率 | C18 | 每次渲染 | A0 |
+| M1 C 规则通过率 | `ART-03.checks[]` | 每阶段 | WF1/WF2 校验适配器 |
+| M2 引用失效率 | C09/C11 结果 | 每阶段 | WF1/WF2 校验适配器 |
+| M3 覆盖缺口数 | `ART-43` 复算 | 每 US | WF2 校验适配器 |
+| M4 双产物一致率 | C18 | 每次渲染 | WF1/WF2 校验适配器 |
 | M5 独立评审有效性 | `ART-50.independent_verification.missed_impacts[]` | 每 US | A5 |
 | M6 门禁一次通过率 | `approvals[]` | 每月 | 技术负责人 |
 | M7 回流率 | `review_rounds` | 每月 | 技术负责人 |
-| M8 未复核修改数 | C10 | 每周 | A0 |
+| M8 未复核修改数 | C10 | 每周 | Workflow 校验适配器 |
 | M9/M10 | 回归集 | 二期 | 平台工程师 |
 | M11 | 抽检 | 三期 | 技术负责人 |
 | M12 交付周期 | `ART-00` 时间戳 | 每月 | 技术负责人 |
 
-### 16.3 指标与阶段闸门的关系
+### 15.3 指标与阶段闸门的关系
 
 | 阶段 | 哪些指标参与闸门 | 哪些只看不判 |
 | --- | --- | --- |
@@ -1832,26 +1976,27 @@ docs/awf/US-2026-001/
 
 ---
 
-## 17. 决策记录与版本对照
+## 16. 决策记录与版本对照
 
-### 17.1 关键决策
+### 16.1 关键决策
 
 | ID | 决策 | 理由 | 备选与否决原因 |
 | --- | --- | --- | --- |
-| D-01 | 插入 A1 需求获取，角色重排为 A0–A5 | US 在图片里，不获取就没有分析对象 | 并入 A2：会让 A2 同时做"取"与"解"，越权且上下文超限 |
-| D-02 | 运行载体拆为脚本/controller/主线程三件套 | 平台约束（脚本无 fs、子代理不能嵌套、门禁不能阻塞） | 单个全能 A0 Agent：无法实现，且违反权限分离 |
-| D-03 | 状态机收敛为 14 个 | 每个状态必须有进出；19 个里有 5 个进去出不来 | 保留 V3 19 状态：3 处死锁无法修复 |
-| D-04 | C 规则用 C01–C16（仓库语义）+ C17–C20 新增 | 同号不同义会造成两套规则并行 | 沿用 V3 的 C01–C14：与仓库 8 条冲突，且无执行方式 |
+| D-01 | 保留 A1–A5 五类专业角色，A0 不再承担专业产出 | US、影响、设计、评审需要独立上下文和可追责的专业产物 | 全能 A0：职责混杂，无法形成独立复核 |
+| D-02 | **一个 Main Agent + WF1/WF2 + 多个专业 Subagent** | 将人机协同、确定性编排、专业推理解耦 | A0 三件套：把 Workflow 和主线程入口误当成 A0 的内部层级 |
+| D-03 | 底层采用仓库定义的 17 状态，双 Workflow 共享一个状态事实源 | 保证每个状态可达、可恢复，避免两套状态枚举漂移 | 另建 14 状态或给每个 Workflow 独立状态机：与实现事实源不一致 |
+| D-04 | C 规则沿用仓库语义，新增规则必须接续编号 | 同号不同义会造成两套规则并行 | 各 Workflow 自己定义检查项：判定口径漂移 |
 | D-05 | 取消 `WAIVED`，T0 只裁剪深度 | 门禁不可自动通过与快速通道冲突 | 保留 WAIVED：状态机无该边，T0 会死锁 |
-| D-06 | `BLOCKER` 必须能进 G2 | BLOCKER 的处置权在 G2，不让进就无法处置 | V3 的"无 BLOCKER 才进 G2"：高风险 US 卡死 |
-| D-07 | 双产物用 `source_hash` + `version` + `artifact.id` 三字段判定 | V3 要求两文件 `content_hash` 相等，恒假 | 保持 V3：没有任何包能通过 G3 |
-| D-08 | 证据类型保留 `needs_runtime_confirm`，但不得单独支撑 mandatory | 删掉它会让"运行时不可用"无法统计 | 沿用 V3 删除：缺口无法量化 |
-| D-09 | 风险规则改为 `RSK-NN` 稳定 ID + 字段谓词 | 自然语言规则不可机器判定 | 保持自然语言：伪确定性 |
-| D-10 | 增量重跑统一为 12 类 | 三套枚举并行必然打架 | 自创三分法：与仓库命令冲突 |
-| D-11 | 审批对象改为"按阶段全部事实源 + 关键渲染件" | 人批的与机器跑的不是同一份 | 只批 Markdown：机器按 YAML 跑，等于没批 |
-| D-12 | `CONDITIONAL_PASS` 条件未关不得进 G3 | 条件未关等于问题未解决 | 仓库现行为（直进 G3）：与 G3 前置矛盾 |
-| D-13 | 本期不建 9 项能力，显式声明 | 把未建能力写成强制门禁，规则一条也跑不了 | 假设都能建：无法交付 |
-| D-14 | 覆盖矩阵"自述 + 复算" | 全自动需 Gate Engine（未建）；纯自述不可信 | 纯自述：正是 V3 批评的"不可信自述" |
+| D-06 | `BLOCKER` 必须能进 G2 | BLOCKER 的处置权在 G2，不让进就无法处置 | “无 BLOCKER 才进 G2”：高风险 US 卡死 |
+| D-07 | 双产物用 `source_hash` + `version` + `artifact.id` 三字段判定 | 事实源与渲染件不能要求字节哈希相等 | 两文件 `content_hash` 直接相等：合法产物也无法通过 |
+| D-08 | 证据类型保留 `needs_runtime_confirm`，但不得单独支撑 mandatory | 运行时不可用时需要显式缺口，而不是伪造证据 | 删除该类型：缺口无法量化 |
+| D-09 | 风险规则采用 `RSK-NN` 稳定 ID + 字段谓词 | 机械判定使用字段谓词；专业意义由 A3/A5 负责 | 让 Workflow 用自然语言推断风险：编排层越界 |
+| D-10 | 增量重跑分类统一引用 `orchestration-rules.md` | 避免状态与失效规则多份定义 | 另创重跑分类：与实现冲突 |
+| D-11 | 审批对象按阶段覆盖全部事实源与关键渲染件 | 人批的与机器跑的必须是同一份 | 只批 Markdown：机器按 YAML 跑，等于没批 |
+| D-12 | `CONDITIONAL_PASS` 条件未关不得进 G3 | 条件未关等于问题未解决 | 直接进 G3：绕开条件闭环 |
+| D-13 | 未建设的校验与运行时必须显式标缺口 | 不把规划能力写成当前已具备能力 | 让 A0 临时代替适配器或运行时取证：能力与职责均失真 |
+| D-14 | 覆盖矩阵由 WF2 适配器机械生成/复算，A5 独立语义复核 | 编排只算引用，设计负责专业内容，评审独立判断 | A4 自述覆盖，或 Workflow 推断专业覆盖：责任错位 |
+| D-15 | WF1/WF2 通过 A0 显式交接，禁止嵌套和 Subagent 互相派发 | 支持需求返工且不破坏全局流程唯一性 | WF2 内直接调 WF1，或 A5 直接派 A2：全局流程失控 |
 
 
 
@@ -1859,21 +2004,34 @@ docs/awf/US-2026-001/
 
 ## 附录 A：一页速查
 
-**六个阶段**：A1 取 → A2 清 → A3 查 → A4 设 → A5 评 → G1/G2/G3 批
+**一张架构卡**：
 
-**三条铁律**：
-1. 没有证据不许说"没影响"（写 `evidence_gap`）
-2. 人没签字不算通过（`APPROVED` 不能是 Agent 写的）
-3. 图里的接口字段不许丢（C13）
+| 角色 | 一句话职责 | 一句话禁令 |
+| --- | --- | --- |
+| A0 Main Agent | 沟通、启动、澄清协同、异常协调、交付 | 不代替专业 Subagent，不替人审批 |
+| WF1 | 调度 A1/A2、并行、依赖、校验、返工与 G1 停点 | 不做专业分析，不做代码影响与技术设计 |
+| WF2 | 调度 A3/A4/A5、并行、依赖、校验、返工与 G2/G3 停点 | 不做专业推理，不解释或扩张需求，不直接回派 WF1 |
+| A1–A5 Subagent | 各自产出专业结果与证据 | 不派发、不改全局状态、不决定返工路径 |
 
-**四个最容易出错的地方**：
-- 图片整图判前端 → 图内后端信号必须单独成块
-- 把代码现状写成需求 → `existing` 只能配 `behavior_change: NO`
-- A5 复用 A3 的检索 → 必须自己检索 ≥10 次
-- 渲染件与事实源不一致 → C18 三字段校验
+**两条主链**：
+- **WF1**：A1 取 → A2 清 → A0 组织澄清/G1 → 冻结需求基线。
+- **WF2**：A3 查 → G2 → A4 设 → A5 评 → G3 → A0 交付；设计/影响问题由 WF2 定向返工，需求问题经 A0 回 WF1。
+
+**四条铁律**：
+1. 没有证据不许说“没影响”（写 `evidence_gap`）。
+2. 人没明确决定不算通过（A0 只记录真实审批，不能代批）。
+3. 图里的接口字段不许丢（C13）。
+4. 专业结论、机械校验、人工批准三者不可互相替代。
+
+**五个最容易出错的地方**：
+- A0 顺手写规则/设计 → 转交对应专业 Subagent。
+- Workflow 合并语义冲突 → 只检测和收集，交同角色汇总实例。
+- 图片整图判前端 → 图内后端信号必须单独成块。
+- 把代码现状写成需求 → `existing` 只能配 `behavior_change: NO`。
+- A5 复用 A3 的检索 → 必须自己检索 ≥10 次；渲染件与事实源另走 C18。
 
 **遇到问题怎么办**：
-- 卡住 → `BLOCKED` + 阻断卡 + `return_to`
-- 判不了 → 转人工，不默认通过
-- 缺证据 → `evidence_gap` 四要素
-- 改口径 → 12 类变化 + 八步失效
+- 卡住 → Workflow 停点，A0 组织补料或裁决，记录 `BLOCKED + return_to`。
+- 判不了 → 转人工，不默认通过。
+- 缺证据 → `evidence_gap` 四要素。
+- 改口径 → 按事实源规则判定变化、失效范围、需重开的 Workflow 与门禁。
