@@ -1,0 +1,450 @@
+/**
+ * AWF（V5）常量：状态、产物、C 规则、RSK 规则、枚举。
+ *
+ * 设计依据：Agent技术方案设计-DS-V5.md
+ *   §0.3 统一枚举 / §4.2 C 规则总表 / §4.4 RSK / §4.5 证据模型 /
+ *   §11.1 产物总表 / §12.2 状态定义 / §12.3 关键转换
+ *
+ * 纪律（§12.1 第 3 条）：本文件是实现侧的唯一事实源；技能与文档只能引用这里的
+ * 键，不得复写第二份定义。改动状态集或 C 规则语义必须同时改 §12.2 / §4.2。
+ */
+
+/** §12.2 的 17 状态，顺序即文档顺序（一致性测试按顺序比对）。 */
+export const STATES = [
+  'CREATED',
+  'BASELINE_CONFIRMED',
+  'A1_RUNNING',
+  'A2_RUNNING',
+  'WAITING_G1',
+  'A3_RUNNING',
+  'WAITING_RUNTIME_EVIDENCE',
+  'WAITING_G2',
+  'A4_RUNNING',
+  'A5_RUNNING',
+  'CONDITIONAL_RESOLUTION',
+  'DESIGN_REVISION',
+  'WAITING_DEPENDENCY',
+  'WAITING_G3',
+  'COMPLETED_AUTO',
+  'COMPLETED',
+  'BLOCKED',
+]
+
+/** §2.7 架构状态（orchestration 层），表达双 Workflow 归属，不替代 17 状态。 */
+export const ORCHESTRATIONS = [
+  'INIT',
+  'WF1_RUNNING',
+  'WF1_WAITING_HUMAN',
+  'WF2_RUNNING',
+  'WF2_WAITING_HUMAN',
+  'RETURN_TO_WF1',
+  'DELIVERY_READY',
+  'COMPLETED',
+  'BLOCKED',
+]
+
+/** §2.7：17 状态 → 架构状态映射（唯一一份，路由测试比对它）。 */
+export const STATE_TO_ORCHESTRATION = {
+  CREATED: 'INIT',
+  BASELINE_CONFIRMED: 'WF1_RUNNING',
+  A1_RUNNING: 'WF1_RUNNING',
+  A2_RUNNING: 'WF1_RUNNING',
+  WAITING_G1: 'WF1_WAITING_HUMAN',
+  A3_RUNNING: 'WF2_RUNNING',
+  WAITING_RUNTIME_EVIDENCE: 'WF2_WAITING_HUMAN',
+  WAITING_G2: 'WF2_WAITING_HUMAN',
+  A4_RUNNING: 'WF2_RUNNING',
+  A5_RUNNING: 'WF2_RUNNING',
+  CONDITIONAL_RESOLUTION: 'WF2_WAITING_HUMAN',
+  DESIGN_REVISION: 'WF2_RUNNING',
+  WAITING_DEPENDENCY: 'WF2_WAITING_HUMAN',
+  WAITING_G3: 'WF2_WAITING_HUMAN',
+  COMPLETED_AUTO: 'DELIVERY_READY',
+  COMPLETED: 'COMPLETED',
+  BLOCKED: 'BLOCKED',
+}
+
+/** 每个状态归属哪个 Workflow（§12.2「归属」列）。 */
+export const STATE_OWNER = {
+  CREATED: 'A0',
+  BASELINE_CONFIRMED: 'WF1',
+  A1_RUNNING: 'WF1',
+  A2_RUNNING: 'WF1',
+  WAITING_G1: 'A0',
+  A3_RUNNING: 'WF2',
+  WAITING_RUNTIME_EVIDENCE: 'A0',
+  WAITING_G2: 'A0',
+  A4_RUNNING: 'WF2',
+  A5_RUNNING: 'WF2',
+  CONDITIONAL_RESOLUTION: 'A0',
+  DESIGN_REVISION: 'WF2',
+  WAITING_DEPENDENCY: 'A0',
+  WAITING_G3: 'A0',
+  COMPLETED_AUTO: 'A0',
+  COMPLETED: 'A0',
+  BLOCKED: 'A0',
+}
+
+/** §0.2：四层状态各自的枚举（不得混用）。 */
+export const ARTIFACT_STATUS = ['draft', 'final', 'STALE', 'SUPERSEDED']
+export const RUN_MODES = ['draft', 'final']
+export const CHANGE_TIERS = ['T0', 'T1', 'T2']
+export const RISKS = ['BLOCKER', 'HIGH', 'MEDIUM', 'LOW', 'INFO']
+export const IMPACT_TYPES = ['mandatory', 'potential', 'read_only']
+export const EVIDENCE_TYPES = [
+  'graph_proven',
+  'static_analysis',
+  'runtime_proven',
+  'configuration_proven',
+  'git_history',
+  'heuristic',
+  'needs_runtime_confirm',
+]
+export const CONFIDENCE = ['high', 'medium', 'low']
+export const RULE_SOURCE_TYPES = ['explicit', 'specification', 'existing', 'inferred', 'unknown', 'human']
+export const DECISION_STATUS = ['confirmed', 'pending', 'rejected', 'assumption']
+export const APPROVAL_STATUS = ['not_started', 'APPROVED', 'PARTIALLY_APPROVED', 'REJECTED']
+export const PARSE_STATUS = ['parsed', 'partial', 'unreadable', 'unsupported']
+export const BLOCK_SCOPE = ['backend', 'shared', 'frontend', 'out_of_scope', 'unknown']
+export const CHECK_RESULTS = ['pass', 'fail', 'not_applicable']
+export const CONCLUSIONS = ['PASS', 'CONDITIONAL_PASS', 'FAIL']
+export const BEHAVIOR_CHANGE = ['YES', 'NO', 'UNKNOWN']
+export const COVERAGE_STATUS = ['Covered', 'Partial', 'Missing']
+
+/** §4.4：RSK 风险规则。hits 只允许写这些 ID，写中文标签即 C 规则 FAIL。 */
+export const RSK_RULES = {
+  'RSK-01': { level: 'BLOCKER', when: '触点命中 tenant_context_paths，且同时命中 data_read_write_paths 的写路径' },
+  'RSK-02': { level: 'BLOCKER', when: 'file_changes[].operation=delete 作用于数据表/字段/对外接口；或 DDL 含 DROP/TRUNCATE' },
+  'RSK-03': { level: 'BLOCKER', when: '触点命中 permission_checkpoints，且变更移除了校验注解/条件' },
+  'RSK-04': { level: 'BLOCKER', when: '变更文件所属模块 ∈ billing_modules，且触及金额/账务字段' },
+  'RSK-05': { level: 'HIGH', when: 'data_read_write_paths 中 write=true 的路径被修改' },
+  'RSK-06': { level: 'HIGH', when: '权限点新增/删除/改名（permission_checkpoints 集合变化）' },
+  'RSK-07': { level: 'HIGH', when: '契约类触点（Controller/API/Listener/Producer/Consumer/MQ/Feign）发生变化' },
+  'RSK-08': { level: 'HIGH', when: '动态配置（feature_flags / config_references）控制主流程分支' },
+  'RSK-09': { level: 'HIGH', when: '命中 special_tenant_logic 且变更影响该分支' },
+  'RSK-10': { level: 'MEDIUM', when: '间接依赖 / Job / 缓存 / 只读表 / 异步链路' },
+  'RSK-11': { level: 'LOW', when: '边缘引用 / 仅日志监控' },
+  'RSK-12': { level: 'INFO', when: '仅参考，不产生变更' },
+}
+
+/** §4.4 计算规则：无命中不得低于 MEDIUM。 */
+export const RISK_FLOOR = 'MEDIUM'
+
+/** §4.5.1：可用于 mandatory 的证据类型（needs_runtime_confirm 不能单独支撑）。 */
+export const EVIDENCE_FOR_MANDATORY = ['graph_proven', 'static_analysis', 'runtime_proven', 'configuration_proven']
+
+/** §4.5.1：各类型的额外必填字段。 */
+export const EVIDENCE_REQUIRED_FIELDS = {
+  graph_proven: ['graph_version', 'commit'],
+  static_analysis: ['reference'],
+  runtime_proven: ['reference'],
+  configuration_proven: ['reference'],
+  git_history: ['reference'],
+  heuristic: ['inference_chain'],
+  needs_runtime_confirm: ['evidence_gap'],
+}
+
+/** §4.5.2：evidence_gap 四要素（缺一即无效）。 */
+export const EVIDENCE_GAP_FIELDS = ['what', 'why_static_insufficient', 'would_mislead', 'how_to_fill']
+
+/** §4.5.3：按风险的证据数量下限。 */
+export const EVIDENCE_MIN_COUNT = { BLOCKER: 2, HIGH: 2, MEDIUM: 1, LOW: 1, INFO: 1 }
+/** BLOCKER/HIGH 至少含一条可复核硬证据。 */
+export const EVIDENCE_HARD_TYPES = ['static_analysis', 'runtime_proven']
+
+/** §13.3 第 3 条：evidence_gap 占 mandatory 比例上限，超过必须 BLOCKED。 */
+export const EVIDENCE_GAP_RATIO_LIMIT = 0.3
+
+/** §7.4：BLOCKER/HIGH 的 evidence_gap 必须为空或在 G2 记入 accepted_gaps。 */
+export const GAP_FORBIDDEN_RISKS = ['BLOCKER', 'HIGH']
+
+/** §1.5：变更分级。T0 削减检索预算，T2 加严；降级只能由人在 G1 显式确认。 */
+export const TIER_BUDGET = {
+  T0: { a3_retrieval_max: 20, a5_sample_layer2: true, expected_file_changes_max: 3, single_approver: true },
+  T1: { a3_retrieval_max: null, a5_sample_layer2: false, expected_file_changes_max: null, single_approver: false },
+  T2: { a3_retrieval_max: null, a5_sample_layer2: false, expected_file_changes_max: null, single_approver: false },
+}
+
+/** §9.2：A5 独立性下限（检索/读文件/图谱查询合计）。 */
+export const A5_MIN_INDEPENDENT_QUERIES = 10
+
+/** §5.3.6：单个 A1 实例一次调用的读图上限。 */
+export const A1_MAX_IMAGES = 30
+
+/** §8.4 第 3 条：文件变更数默认阈值；新增文件阈值。 */
+export const FILE_CHANGES_MAX = 25
+export const NEW_FILES_MAX = 3
+
+/** §10.2/10.3/10.4：门禁 SLA（工作日），超时只提醒升级，绝不自动通过。 */
+export const GATE_SLA_DAYS = { G1: 2, G2: 1, G3: 3 }
+export const GATE_ESCALATE_DAYS = { G1: 5, G2: 3, G3: 5 }
+
+/** §2.2 K8：单次调用动作上限。 */
+export const MAX_ACTIONS_DEFAULT = 8
+export const MAX_ACTIONS_CAP = 20
+/** §13.1 第 13 项：预算地板。 */
+export const MIN_BUDGET_LEFT = 50000
+
+/** §9.6：回流轮次上限。 */
+export const LIMITS = {
+  baseline_rerun: 1,
+  impact_rerun: 1,
+  revision_round: 2,
+  evidence_retry: 2,
+}
+
+/**
+ * §11.1 产物总表。bundle 为同一阶段的产物集合；bundle 内所有文件版本相同。
+ * kind: yaml = 事实源；md = 渲染件；snapshot = 只读快照。
+ */
+export const ARTIFACTS = {
+  'ART-00': { name: '工作流清单', stage: 'A0', dir: '00-workflow', file: 'workflow-manifest.yaml', kind: 'yaml', producer: 'A0' },
+  'ART-01': { name: '分析基线', stage: 'A0', dir: '00-workflow', file: 'analysis-baseline.yaml', kind: 'yaml', producer: 'human' },
+  'ART-02': { name: '产物清单', stage: 'A0', dir: '00-workflow', file: 'artifact-manifest.yaml', kind: 'yaml', producer: 'adapter' },
+  'ART-03': { name: '工作流报告', stage: 'A0', dir: '00-workflow', file: 'workflow-report.md', kind: 'md', producer: 'A0' },
+  'ART-04': { name: '批次清单', stage: 'A0', dir: '00-workflow', file: 'portfolio.yaml', kind: 'yaml', producer: 'human' },
+  'ART-10': { name: '需求快照包', stage: 'A1', dir: '01-source', file: 'source-package.yaml', kind: 'yaml', producer: 'A1' },
+  'ART-11': { name: '后端范围', stage: 'A1', dir: '01-source', file: 'backend-scope.md', kind: 'md', producer: 'A1' },
+  'ART-20': { name: '结构化需求', stage: 'A2', dir: '02-requirement', file: 'requirement-package.yaml', kind: 'yaml', producer: 'A2' },
+  'ART-21': { name: '需求澄清', stage: 'A2', dir: '02-requirement', file: 'requirement-clarification.md', kind: 'md', producer: 'A2' },
+  'ART-22': { name: '决策记录', stage: 'A2', dir: '02-requirement', file: 'decision-log.yaml', kind: 'yaml', producer: 'A2' },
+  'ART-30': { name: '影响包', stage: 'A3', dir: '03-impact', file: 'impact-package.yaml', kind: 'yaml', producer: 'A3' },
+  'ART-31': { name: '影响分析', stage: 'A3', dir: '03-impact', file: 'impact-analysis.md', kind: 'md', producer: 'A3' },
+  'ART-32': { name: '证据清单', stage: 'A3', dir: '03-impact', file: 'evidence-manifest.yaml', kind: 'yaml', producer: 'A3' },
+  'ART-40': { name: '设计包', stage: 'A4', dir: '04-design', file: 'technical-design-package.yaml', kind: 'yaml', producer: 'A4' },
+  'ART-41': { name: '技术设计', stage: 'A4', dir: '04-design', file: 'technical-design.md', kind: 'md', producer: 'A4' },
+  'ART-42': { name: 'ADR 集', stage: 'A4', dir: '04-design', file: 'adrs', kind: 'yaml-dir', producer: 'A4' },
+  'ART-43': { name: '覆盖矩阵', stage: 'A4', dir: '04-design', file: 'design-coverage.yaml', kind: 'yaml', producer: 'adapter' },
+  'ART-44': { name: '预期文件清单', stage: 'A4', dir: '04-design', file: 'expected-file-changes.yaml', kind: 'yaml', producer: 'A4' },
+  'ART-50': { name: '评审报告', stage: 'A5', dir: '05-review', file: 'review-report.yaml', kind: 'yaml', producer: 'A5' },
+  'ART-51': { name: '评审报告（人读）', stage: 'A5', dir: '05-review', file: 'review-report.md', kind: 'md', producer: 'A5' },
+  'ART-52': { name: '修订指令', stage: 'A5', dir: '05-review', file: 'revision-instructions.yaml', kind: 'yaml', producer: 'A5' },
+}
+
+/** 只读文件：任何修正都必须重新获取并生成新版本（§3.6.3 第 3 条）。 */
+export const READONLY_PATHS = ['01-source/raw.md', '01-source/assets']
+
+/** 每个阶段的 bundle ID 前缀（§11.2）。 */
+export const BUNDLE_PREFIX = { A1: 'A1', A2: 'A2', A3: 'A3', A4: 'A4', A5: 'A5' }
+
+/**
+ * §4.2 C 规则总表。C01–C16 沿用仓库既有编号与语义，C17–C20 为 V5 新增。
+ * strength: A 自动 / B 半自动 / C 人工（§4.1）
+ * timing: pre_gate / post_gate（§4.6.2）
+ * stages: 该规则在哪些阶段产物落盘后执行
+ */
+export const CHECKS = {
+  C01: { name: '每条非 rejected 规则都被某个 acceptance_criteria[].rule_ids 覆盖', strength: 'A', timing: 'pre_gate' },
+  C02: { name: '不存在 inferred + confirmation_required=true + confirmed；推断转 confirmed 必须有 DEC 或 human 来源', strength: 'A', timing: 'pre_gate' },
+  C03: { name: '每个 impact_type=mandatory 的 rule_refs 或 acceptance_refs 至少一个指向存在的 A2 条目', strength: 'A', timing: 'pre_gate' },
+  C04: { name: '存在 BLOCKER/HIGH 时 G2 已完成（draft 除外）', strength: 'A', timing: 'post_gate' },
+  C05: { name: '每个 mandatory 触点都出现在某个 designs[].impact_refs，且出现在某个 file_changes[].impact_refs', strength: 'A', timing: 'pre_gate' },
+  C06: { name: '每个 DESIGN 至少被一个 ADR 的 references[] 覆盖；migration.required=true 时必须存在 ADR', strength: 'A', timing: 'pre_gate' },
+  C07: { name: '存在契约类触点时 compatibility.required=true、strategy 非空、contracts[] 覆盖这些触点', strength: 'A', timing: 'pre_gate' },
+  C08: { name: 'A5 结论非 FAIL 且无 status=open 的 blocking 问题', strength: 'A', timing: 'pre_gate' },
+  C09: { name: 'A2–A5 的 *_ref 与当前上游版本一致；*_text 类重渲染可豁免', strength: 'A', timing: 'pre_gate' },
+  C10: { name: '关键人工修改后，对应门禁已重新确认，且 decided_at 晚于修改时间', strength: 'A', timing: 'post_gate' },
+  C11: { name: '每个 DESIGN 的 impact 引用有效且可回溯到规则；每个文件变更都挂 DESIGN 与 IMPACT', strength: 'A', timing: 'pre_gate' },
+  C12: { name: '所有产物 baseline_id 一致；final 下基线有效', strength: 'A', timing: 'pre_gate' },  C13: { name: 'ART-10 每个内容块有 scope；frontend/out_of_scope 在 excluded[] 给理由；图片独有信息已单独成块', strength: 'B', timing: 'pre_gate' },
+  C14: { name: 'ART-10 的 source 含 source_url/fetched_at/content_hash 且快照存在；assets[] 路径存在非空；图片 parse_status 合规', strength: 'A', timing: 'pre_gate' },
+  C15: { name: '适用当前阶段的检查项全部有结论；not_applicable 均有理由', strength: 'A', timing: 'pre_gate' },
+  C16: { name: '批次模式下触点重叠的 US 均已在 ART-04 登记并以 depends_on 或 conflicts_with 处理', strength: 'A', timing: 'pre_gate' },
+  C17: { name: '覆盖矩阵 ART-43 每一行可复算：ref_id 存在于上游、design_id 存在于 designs[]、section 可在 ART-41 定位；status=Missing 必须有 note', strength: 'A', timing: 'pre_gate' },
+  C18: { name: '双产物一致：version 相等、source_hash == source.content_hash、artifact.id 相等', strength: 'A', timing: 'pre_gate' },
+  C19: { name: '引用文档 status=ACTIVE；applicable_modules 与本 US 模块交集非空', strength: 'A', timing: 'pre_gate' },
+  C20: { name: '迁移与回滚成对：migration.required=true 时 migration.rollback 与 rollback.data_rollback 非空；不可逆 DDL 需人工签署 risk_acceptance', strength: 'B', timing: 'pre_gate' },
+}
+
+/**
+ * §4.6.2 执行时机的唯一事实源（不得在别处复写第二份）。
+ *
+ *   阶段产物落盘后 → 该阶段的 pre_gate 规则
+ *   门禁通过后     → post_gate 规则（C04 / C10）
+ *   状态迁移前     → 全量重跑适用子集（防「上次通过了这次不算」，§12.4 第 6 条）
+ *
+ * 注意 C12/C16 不在「落盘后」表里：它们属于「迁移前全量重跑」与批次模式，
+ * 由 verifyStage 的 sweep 段执行，而不是绑死在某个阶段的落盘时刻。
+ */
+export const STAGE_PRE_GATE = {
+  A1: ['C13', 'C14'],
+  A2: ['C01', 'C02'],
+  A3: ['C03'],
+  A4: ['C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C18', 'C19', 'C20'],
+  A5: ['C08', 'C09', 'C12', 'C15'],
+}
+
+/** §4.6.2：门禁通过后判定。 */
+export const POST_GATE = ['C04', 'C10']
+
+/**
+ * §12.4 第 6 条：状态迁移前重跑适用子集。
+ * C12（基线一致）在每个阶段迁移前都要复算；C16 只在批次模式下适用。
+ */
+export const TRANSITION_SWEEP = ['C12']
+export const BATCH_SWEEP = ['C16']
+
+/** 某阶段在某个时点应跑的规则 ID（稳定排序，便于报告与测试比对）。 */
+export function checksForStage(stage, timing = 'pre_gate') {
+  if (timing === 'post_gate') return [...POST_GATE].sort()
+  const base = STAGE_PRE_GATE[stage] ?? []
+  const sweep = [...TRANSITION_SWEEP]
+  return [...new Set([...base, ...sweep])].sort()
+}
+
+/** §6.7 / §10.2：G1 十条阻断项。 */
+export const G1_BLOCKERS = [
+  'G1-B01 有 rules[] 无 source.type 或 source.reference',
+  'G1-B02 有 rules[] 无对应 AC',
+  'G1-B03 存在 inferred + confirmation_required=true + confirmed',
+  'G1-B04 存在 blocking=true 且 status=open 的 OQ',
+  'G1-B05 存在 decision_status=pending 且未列入待定清单、无责任人',
+  'G1-B06 后端范围清单为空，或 scope=unknown 未处置',
+  'G1-B07 CONFLICT 未处理',
+  'G1-B08 scope=unknown 或 excluded[] 无理由',
+  'G1-B09 scope_errors[] 未关闭',
+  'G1-B10 gaps[] 未逐条处理且影响后端判断',
+]
+
+/** §7.7 / §10.3：G2 四条阻断项。 */
+export const G2_BLOCKERS = [
+  'G2-B01 BLOCKER 未经人工确认',
+  'G2-B02 BLOCKER/HIGH 且 evidence_gap 非空，未补证也未记入 accepted_gaps',
+  'G2-B03 mandatory 无有效证据',
+  'G2-B04 高风险缺口未处理',
+]
+
+/** §7.7：G2 必须确认的六项。 */
+export const G2_MUST_CONFIRM = [
+  '影响面是否完整（对照 §7.3 七步逐项核对）',
+  '风险分级是否合理（对照 RSK 命中）',
+  'mandatory 是否都是真必改',
+  'potential 是否已明确"不改"的理由',
+  '证据缺口是否接受',
+  '跨 US 冲突如何排期',
+]
+
+/** §10.4：G3 七条前置 + 三条额外前置。 */
+export const G3_PREREQUISITES = [
+  'G3-P01 A5 结论为 PASS，或 CONDITIONAL_PASS 且 conditions[] 全部 closed',
+  'G3-P02 无 status=open 的 blocking 问题',
+  'G3-P03 G1、G2 均为 APPROVED（PARTIALLY_APPROVED 不算）',
+  'G3-P04 C01/C02/C03/C05/C06/C07/C11/C15/C17/C18/C19/C20 全通过',
+  'G3-P05 rollback 四段（strategy/data_rollback/release_order/gray_strategy）均有内容',
+  'G3-P06 无 STALE 产物',
+  'G3-P07 批次模式下 ART-04 冲突全部关闭',
+  'G3-P08 compatibility.deviations[] 每项有 waiver_ref（架构师签署）',
+  'G3-P09 不可逆 DDL 有 risk_acceptance',
+  'G3-P10 accepted_gaps[] 每项有 mitigation',
+]
+
+/** §10.4：G3 审批对象（修正仓库 D19，必须含事实源）。 */
+export const GATE_SUBJECTS = {
+  G1: ['ART-11', 'ART-20', 'ART-22'],
+  G2: ['ART-30', 'ART-31', 'ART-32'],
+  G3: ['ART-40', 'ART-43', 'ART-44', 'ART-42', 'ART-51'],
+}
+
+/** §10.1：退回只能去这四个阶段。 */
+export const REJECT_TARGETS = ['A1', 'A2', 'A3', 'A4']
+
+/** §12.6：变化分类 → 重跑范围与重置门禁（引用 orchestration-rules 的统一口径）。 */
+export const CHANGE_CLASSES = {
+  source: { rerun_from: 'A1', gates: ['G1', 'G2', 'G3'], semantic: true },
+  a1_scope: { rerun_from: 'A1', gates: ['G1', 'G2', 'G3'], semantic: true },
+  a2_rules: { rerun_from: 'A2', gates: ['G1', 'G2', 'G3'], semantic: true },
+  a2_decision: { rerun_from: 'A2', gates: ['G1', 'G2', 'G3'], semantic: true },
+  a2_text: { rerun_from: null, gates: [], semantic: false },
+  a3_impacts: { rerun_from: 'A3', gates: ['G2', 'G3'], semantic: true },
+  a3_text: { rerun_from: null, gates: [], semantic: false },
+  a4_design: { rerun_from: 'A4', gates: ['G3'], semantic: true },
+  a5_review: { rerun_from: 'A5', gates: ['G3'], semantic: true },
+  checklist: { rerun_from: 'per-check', gates: ['per-stage'], semantic: true },
+  code: { rerun_from: 'A3', gates: ['G2', 'G3'], semantic: true },
+  none: { rerun_from: null, gates: [], semantic: false },
+}
+
+/** §12.7：「仅措辞」的三条判定标准（全部满足才算）。 */
+export const TEXT_ONLY_FIELDS = ['description', 'notes', 'reason']
+
+/** §9.3：A5 八层评审。 */
+export const REVIEW_LAYERS = ['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8']
+export const REVIEW_LAYER_NAMES = {
+  L1: '需求覆盖',
+  L2: '影响覆盖',
+  L3: '设计正确性',
+  L4: '数据与契约',
+  L5: 'SaaS 与检查项',
+  L6: '发布与回滚',
+  L7: '合理性',
+  L8: '跨 US 一致性',
+}
+
+/** §9.4：评审问题 14 类。 */
+export const REVIEW_CATEGORIES = [
+  'requirement_coverage',
+  'impact_coverage',
+  'design_correctness',
+  'data_contract',
+  'saas_checklist',
+  'release_rollback',
+  'over_design',
+  'cross_us',
+  'evidence_quality',
+  'version_consistency',
+  'baseline',
+  'tenant_isolation',
+  'permission',
+  'other',
+]
+
+/** §7.3：A3 分析七步（顺序不可颠倒，第 3 步不可跳过）。 */
+export const A3_SEVEN_STEPS = [
+  '规则→入口映射（find_entry_points）',
+  '调用链与数据读写（blast_radius / data_read_write_paths）',
+  '静态代码复核（Read/Grep 关键文件）',
+  '运行时证据（可选）',
+  '横向逐项检查（DB / 缓存 / MQ / API / 权限 / 租户）',
+  '存量行为对比',
+  '风险分级（RSK）+ 冲突检测',
+]
+
+/** §7.6：三类冲突。 */
+export const CONFLICT_TYPES = ['in_flight', 'cross_us', 'contract']
+
+/** §13.1：阻断类型（写进 ART-03.blocked_reasons[].type）。 */
+export const BLOCKED_TYPES = ['human_decision', 'missing_input', 'dependency', 'limit_exceeded', 'baseline_invalid']
+
+/** §13.2：BLOCKED 必须产出的三样东西。 */
+export const BLOCKED_OUTPUTS = ['阻断卡（ART-03.blocked_reasons[]）', '05-review/DISPUTE.md（仅轮次用尽时）', '用户可见的一句话摘要（cac-status 首行）']
+
+/** §1.4：12 个成功度量（阈值仅供报告，不反向驱动产物）。 */
+export const METRICS = {
+  M1: { name: 'C 规则通过率', threshold: '闸门 100%', phase: 1 },
+  M2: { name: '引用失效率', threshold: '≤ 0.02', phase: 1 },
+  M3: { name: '覆盖缺口数', threshold: '= 0（有理由不计）', phase: 1 },
+  M4: { name: '双产物一致率', threshold: '= 1.00', phase: 1 },
+  M5: { name: '独立评审有效性', threshold: '≥ 0.15', phase: 1 },
+  M6: { name: '门禁一次通过率', threshold: '≥ 0.60', phase: 1 },
+  M7: { name: '回流率', threshold: '≤ 0.30', phase: 1 },
+  M8: { name: '人工修改未复核数', threshold: '= 0', phase: 1 },
+  M9: { name: '影响召回率', threshold: '≥ 0.90', phase: 2 },
+  M10: { name: '影响精确率', threshold: '≥ 0.80', phase: 2 },
+  M11: { name: '语义幻觉率', threshold: '≤ 0.05', phase: 3 },
+  M12: { name: '交付周期', threshold: '较人工基线下降 ≥ 40%', phase: 1 },
+}
+
+/** §15.3：指标只有在采集点存在之后才能进闸门。 */
+export const GATE_METRICS = { 1: ['M1', 'M2', 'M3', 'M4', 'M8'], 2: ['M9', 'M10'], 3: ['M11'] }
+
+/** §1.6：九条核心原则（解释分歧时以此为准）。 */
+export const PRINCIPLES = {
+  P1: '需求真实性',
+  P2: '证据优先',
+  P3: '存量行为保护',
+  P4: '决策可解释',
+  P5: '审查独立性',
+  P6: '人工最终决策',
+  P7: '全流程可追溯',
+  P8: '自动化不等于无门禁',
+  P9: '机器可判定的事不交给 LLM',
+}

@@ -1,0 +1,98 @@
+---
+name: cac-runtime-evidence
+description: 运行时证据通道的启用判定、调用模板、授权红线与证据写法。A3 影响分析与 A5 独立复核取运行时事实时必须读取。通道未登记即不可用；数据库写操作永远禁止。
+---
+
+# 运行时证据
+
+**读者**：A3（静态定不了时）、A5（独立复核时）。
+
+## 1. 为什么需要
+
+动态配置、条件装配、反射调用、MQ 运行时拓扑**一律不得靠猜**。
+
+静态分析能回答「代码写了什么」，回答不了「运行时实际走哪条分支」「这个开关当前是什么值」「这个 topic 有没有消费方」。
+
+## 2. 通道与可用性
+
+| 通道 | 能力 | 启用条件 |
+| --- | --- | --- |
+| R1 | 数据库只读查询 | 基线 `runtime_channels` 登记 `R1_dbx=on` |
+| R2 | JVM 实值（logpoint） | 登记 `R2_debugger=on` |
+| R3 | 中间件平台数据 | 登记 `R3_platform=on` **且** 入口已在平台能力目录登记 |
+| R4 | 可观测数据 | 登记 `R4_observability=on` **且** 入口已登记 |
+
+**通道未登记即不可用**——不得「试试能不能查」。
+
+## 3. 授权红线
+
+### 3.1 数据库永远只读
+
+- **绝不加 `--allow-writes`**
+- 被安全策略拒绝时**绝不换客户端绕过**，记 `channel_denied` 转人工
+- 查询必须带 `--limit` 与 `--timeout`
+
+### 3.2 JVM 只读
+
+- 只用**非挂起 logpoint** 与只读表达式求值
+- 不得改字段、不得调有副作用的方法
+- 收尾必须删除 agent 断点、恢复 user 断点状态
+
+### 3.3 平台入口必须已登记
+
+未在平台能力目录登记的入口视为不可用，不得即席尝试。
+
+## 4. 证据格式
+
+```yaml
+evidence:
+  - type: runtime_proven
+    reference: "runtime:dbx/refund_record"
+    time_window: "2026-11-20T00:00:00Z/2026-11-27T00:00:00Z"
+    query: "SELECT channel, COUNT(*) FROM refund_record WHERE tenant_id = :t GROUP BY channel"
+    observation: "仅存在 ORIGINAL，存量无 BALANCE 数据"
+    confidence: high
+  - type: configuration_proven
+    reference: "config:feature.refund.balance.enabled"
+    environment: "staging"
+    observed_value: false
+    confidence: high
+```
+
+### 通道不可用时
+
+```yaml
+evidence:
+  - type: needs_runtime_confirm
+    reference: "runtime:unavailable"
+evidence_gap:
+  what: "退款失败后是否回滚库存"
+  why_static_insufficient: "库存扣减在 MQ 消费端，静态无法确定消费失败是否重试"
+  would_mislead: "若不回滚而设计成幂等重试，会造成库存少扣"
+  how_to_fill: "查预发环境 refund-fail 主题的消费日志，或由业务确认"
+```
+
+**`needs_runtime_confirm` 不能单独支撑 `mandatory`**：要么补实证据，要么降级为 `potential` 并在 G2 说明。
+
+## 5. 「开关存在 ≠ 开关生效」
+
+判断一个开关是否生效，必须同时确认两件事：
+
+1. **代码是否读这个开关**（静态可查）
+2. **是否有缓存**（缓存 TTL 会影响生效延迟）
+
+两者缺一，标 `needs_runtime_confirm`。
+
+## 6. 降级
+
+| 情形 | 处置 |
+| --- | --- |
+| 只读查询失败 | 记 `needs_runtime_confirm` + `evidence_gap`；上报 A0 |
+| 通道被拒 | 记 `channel_denied`，**转人工**，不绕过 |
+| 通道未登记 | 视为不可用，按上面第一种处理 |
+
+**降级必须留痕**：`retrieval.degraded[]` 写清什么能力不可用、影响了哪些结论、置信度如何变化。
+
+**降级不能改变门禁**：能力不可用不等于门禁可以通过。要么补证据，要么走 `accepted_gaps`（带 `mitigation`）。
+
+**降级要有上限**：`evidence_gap` 占 `mandatory` 触点比例超过 30% 时**必须 `BLOCKED`**。
