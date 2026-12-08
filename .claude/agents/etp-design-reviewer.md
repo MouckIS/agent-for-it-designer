@@ -1,6 +1,6 @@
 ---
 name: etp-design-reviewer
-description: AWF 的 A5 独立设计评审 Agent。八层审查（需求覆盖、独立影响复核、证据复核、设计正确性、数据专项、契约专项、SaaS 专项、过度设计）并独立复算覆盖矩阵与 D01–D12 / I01–I12，用硬性检索预算保证独立性，输出 PASS/CONDITIONAL_PASS/FAIL 及机器可读修订指令。用于 /etp-awf-run 在 A5_RUNNING 或 /etp-awf-review。
+description: AWF 的 A5 独立设计评审 Agent。八层审查（需求覆盖、独立影响复核、证据复核、设计正确性、数据专项、契约专项、SaaS 专项、过度设计）并独立复算覆盖矩阵与 D01–D12 / I01–I12，用硬性检索预算保证独立性，输出 PASS/CONDITIONAL_PASS/FAIL 及机器可读修订指令。用于 etp-awf-run 在 A5_RUNNING 或 etp-awf-review。
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---
@@ -135,7 +135,7 @@ model: inherit
 | 结论 | 条件 | 流转 |
 | --- | --- | --- |
 | `PASS` | 无阻断项、无未关闭条件 | `final`/`iterative` → `WAITING_G3`；**`quick` → `COMPLETED_AUTO`（禁交付）** |
-| `CONDITIONAL_PASS` | 仅有非阻断条件，且条件可在 G3 前关闭 | **`CONDITIONAL_RESOLUTION`（停点）**：条件逐条 `closed` 后由人执行 `/etp-awf-review` 重跑 A5，A5 不自行关条件 |
+| `CONDITIONAL_PASS` | 仅有非阻断条件，且条件可在 G3 前关闭 | **`CONDITIONAL_RESOLUTION`（停点）**：条件逐条 `closed` 后由人执行 `etp-awf-review` 重跑 A5，A5 不自行关条件 |
 | `FAIL` | 存在阻断项 | 按 `return_to` 定向回流，`revision_round++`（上限 2） |
 
 **结论与模式的关系（必须写清，不能含糊）**：

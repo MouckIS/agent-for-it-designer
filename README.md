@@ -11,9 +11,10 @@
 | 入口约定 | `CLAUDE.md` | 何时启用、角色边界、硬性规则 |
 | 工作流 | `.claude/workflows/awf.js`、`.claude/workflows/awf-batch.js` | 单 US 编排（`{name:"awf"}`）与多 US 批次调度（`{name:"awf-batch"}`）；流程规则见 `.claude/skills/etp-awf-workflow/references/orchestration-rules.md` |
 | 子代理 | `.claude/agents/*.md` | A0 执行（Preflight/校验/登记）、A1 获取、A2 澄清、A3 影响、A4 设计、A5 评审 |
-| 技能 | `.claude/skills/*/SKILL.md` | 流程协议、SaaS 检查、文档模板、三级检索、数据设计、接口/MQ 设计、平台能力、运行时证据、评审标准 |
-| 命令 | `.claude/commands/etp-awf-*.md` | `/etp-awf-start`、`/etp-awf-run`、`/etp-awf-batch`、`/etp-awf-gate`、`/etp-awf-status`、`/etp-awf-rerun`、`/etp-awf-review` |
+| 技能 | `.claude/skills/*/SKILL.md` | **操作技能**：`etp-awf-start`/`-run`/`-batch`/`-gate`/`-status`/`-rerun`/`-review`（主线程加载）；**领域技能**：流程协议、SaaS 检查、文档模板、三级检索、数据设计、接口/MQ 设计、平台能力、运行时证据、评审标准 |
 | 知识层 | `AGENTS.md` 第 1–3 章、`docs/knowledge/` | 财经云架构（L0）、ETP 边界（L1）、模块知识（L2）、术语表、检索纪律 |
+
+命令已并入技能：`.claude/commands/` 不再存在，原七条 `/etp-awf-*` 命令现为 `.claude/skills/etp-awf-*/SKILL.md`，由主线程显式加载。
 
 A0（编排）由 `.claude/workflows/awf.js` 脚本 + 主线程共同承担：脚本负责按状态编排各阶段的 `agent` 调用，状态机、产物版本、门禁与一致性校验仍在主线程执行，因为 Claude Code 的子代理不能再次派发子代理。脚本没有文件系统，读 manifest、算 sha256、跑校验、写登记这些文件层工作交给 `etp-awf-controller` 子代理（A0 执行层，只写 `00-workflow/`）。A1–A5 各自在独立上下文中工作，只写本阶段产物。
 
@@ -24,8 +25,8 @@ A0（编排）由 `.claude/workflows/awf.js` 脚本 + 主线程共同承担：�
 | 能力 | 形态 |
 | --- | --- |
 | 4 个模型工具 | `awf_start`、`awf_run`、`awf_status`、`awf_gate` |
-| 6 条人工命令 | `/etp-awf-start`、`/etp-awf-run`、`/etp-awf-status`、`/etp-awf-gate`、`/etp-awf-rerun`、`/etp-awf-review` |
-| 11 个技能 | `.claude/skills/` 的同步副本（`plugins/dsh-awf/skills/`，两侧 `diff -r` 必须为空） |
+| 6 条人工命令 | `/etp-awf-start`、`/etp-awf-run`、`/etp-awf-status`、`/etp-awf-gate`、`/etp-awf-rerun`、`/etp-awf-review`（DSH 侧仍以命令注册） |
+| 18 个技能 | `.claude/skills/` 的同步副本（`plugins/dsh-awf/skills/`，两侧 `diff -r` 必须为空） |
 | 规则引擎 | C01–C24 二十四条一致性规则由插件复算（`lib/checks.js`） |
 | 状态机 | 17 状态，与 `.claude/` 完全一致（含 `WAITING_RUNTIME_EVIDENCE`/`CONDITIONAL_RESOLUTION`/`COMPLETED_AUTO`） |
 | 验证模式 | `verify_mode` 三值：`quick`（不停门禁、产物禁交付）/ `iterative` / `final` |
@@ -46,7 +47,7 @@ A0（编排）由 `.claude/workflows/awf.js` 脚本 + 主线程共同承担：�
 | C 规则编号与语义 | 插件 `CHECKS` C01–C24；C01–C16 沿用，C17–C20 为本版新增，C21–C24 是原 C17–C20 让号重编 |
 | 产物路径 | 插件 `ARTIFACTS` 含 ART-45…ART-49，与 `artifact-protocol.md` 一致 |
 
-已知的**载体差异**（不是规则差异）：插件用进程内 Node 实现度量与状态写入，`.claude/` 用 workflow 脚本 + controller 子代理；插件侧门禁强制要求真实审批人姓名，`.claude/` 侧由命令向用户索取。
+已知的**载体差异**（不是规则差异）：插件用进程内 Node 实现度量与状态写入，`.claude/` 用 workflow 脚本 + controller 子代理；插件侧门禁强制要求真实审批人姓名，`.claude/` 侧由操作技能向用户索取。
 
 安装：在 **Plugins** 里添加本地目录 `plugins/dsh-awf`，或让 agent 调 `plugin_manager` 的 `install_bundle`。自测：`node plugins/dsh-awf/test/plugin.test.mjs`（54 项）。
 
@@ -55,18 +56,18 @@ A0（编排）由 `.claude/workflows/awf.js` 脚本 + 主线程共同承担：�
 把 `.claude/`、`CLAUDE.md` 放到你的存量系统仓库根目录，然后：
 
 ```text
-/etp-awf-start US-2026-001 docs/requirements/US-2026-001.md
-/etp-awf-run
+# 加载 etp-awf-start（参数：US-2026-001 docs/requirements/US-2026-001.md --verify iterative）
+# 再加载 etp-awf-run
 
 # 到达 G1 后查看阻断项与待决策项
-/etp-awf-status
-/etp-awf-gate G1
+# 加载 etp-awf-status
+# 加载 etp-awf-gate（参数：G1）
 
 # 继续 A2 → G2 → A3 → A4
-/etp-awf-run
-/etp-awf-gate G2
-/etp-awf-run
-/etp-awf-gate G3
+# 加载 etp-awf-run
+# 加载 etp-awf-gate（参数：G2）
+# 加载 etp-awf-run
+# 加载 etp-awf-gate（参数：G3）
 ```
 
 产物在 `docs/awf/US-2026-001/`：
@@ -91,10 +92,10 @@ flowchart LR
 
 17 个状态：`CREATED`、`BASELINE_CONFIRMED`、`A1_RUNNING`、`A2_RUNNING`、`WAITING_G1`、`A3_RUNNING`、`WAITING_RUNTIME_EVIDENCE`、`WAITING_G2`、`A4_RUNNING`、`A5_RUNNING`、`CONDITIONAL_RESOLUTION`、`DESIGN_REVISION`、`WAITING_DEPENDENCY`、`WAITING_G3`、`COMPLETED_AUTO`、`COMPLETED`、`BLOCKED`。
 
-三个门禁均为人工：G1 需求确认、G2 高风险影响确认、G3 设计审批。命令只计算阻断项与展开待决策项，不会替用户通过。
+三个门禁均为人工：G1 需求确认、G2 高风险影响确认、G3 设计审批。操作技能只计算阻断项与展开待决策项，不会替用户通过。
 
 - `quick` 模式**不进入** `WAITING_G*`，A5 通过后落 `COMPLETED_AUTO`（禁交付）。
-- `CONDITIONAL_PASS` 落 `CONDITIONAL_RESOLUTION`，条件由人逐条关闭后跑 `/etp-awf-review` 重跑 A5，不直接进 G3。
+- `CONDITIONAL_PASS` 落 `CONDITIONAL_RESOLUTION`，条件由人逐条关闭后跑 `etp-awf-review` 重跑 A5，不直接进 G3。
 - 运行时通道不可用落 `WAITING_RUNTIME_EVIDENCE`，超 SLA 且无 `BLOCKER` 才能打 `needs_runtime_confirm` 继续。
 
 ## 4. 关键机制
@@ -145,7 +146,7 @@ A4 FAIL 输出 `revision-instructions.yaml`，按 `return_to` 只重跑最早受
 | SaaS 检查项 | 按团队实际修改 `.claude/skills/etp-legacy-saas-analysis/references/saas-checklist.md` |
 | 文档模板 | 按团队评审习惯调整 `.claude/skills/etp-design-doc-writing/references/*.md`，但章节号需与协议一致 |
 | 运行时通道 | 在 `.claude/skills/etp-runtime-evidence/references/platform-query.md` 登记平台入口，在 `etp-platform-capability` 的 `capability-index.md` 填 HIS 封装入口；未登记即视为不可用，相关结论标 `needs_runtime_confirm` |
-| 工作树 | 被测代码仓库执行 `git worktree add <path> -b awf/<US-ID> <base-branch>`（由 `/etp-awf-start` 做），产物仓库与代码仓库分开 |
+| 工作树 | 被测代码仓库执行 `git worktree add <path> -b awf/<US-ID> <base-branch>`（由 `etp-awf-start` 做），产物仓库与代码仓库分开 |
 
 ## 6. 设计取舍
 

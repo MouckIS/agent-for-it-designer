@@ -1,7 +1,7 @@
 # AWF 配置根（唯一的路径与默认值事实源）
 #
 # 设计依据：`Agent技术方案设计-最终版-V1.md` §2.2（路径表）与 §2.5（默认值表）。
-# 谁读：`etp-awf-controller`（装配与校验）、`/etp-awf-*` 命令、五个阶段子代理、测试。
+# 谁读：`etp-awf-controller`（装配与校验）、`etp-awf-*` 操作技能、五个阶段子代理、测试。
 #
 # 规则：
 #   1. 本文件是路径与默认值的**唯一**登记处。其它位置（脚本、prompt、文档正文）
@@ -54,7 +54,50 @@ paths:
     readers: [A2, A4]
     missing: evidence-gap
 
-  # 11 个技能，逐个登记（不用通配，避免"新增技能忘了登记"时静默通过）
+  # 18 个技能，逐个登记（不用通配，避免"新增技能忘了登记"时静默通过）
+  # 前 7 个是操作技能（原 etp-awf-* 命令，已并入技能）；其余是领域技能
+  skills.etp-awf-start:
+    path: .claude/skills/etp-awf-start/SKILL.md
+    stores: 启动：登记基线、建工作树、初始化产物目录与 manifest
+    readers: [main]
+    missing: block-creating
+
+  skills.etp-awf-run:
+    path: .claude/skills/etp-awf-run/SKILL.md
+    stores: 按状态机推进，派发 A1-A5，停在门禁/运行时等待/阻断
+    readers: [main]
+    missing: block-stage
+
+  skills.etp-awf-status:
+    path: .claude/skills/etp-awf-status/SKILL.md
+    stores: 状态、版本、失效与遗漏、C 规则结果、下一步（只读）
+    readers: [main]
+    missing: block-stage
+
+  skills.etp-awf-gate:
+    path: .claude/skills/etp-awf-gate/SKILL.md
+    stores: G1/G2/G3 人工门禁：阻断项、待决策项、审批记录
+    readers: [main]
+    missing: block-stage
+
+  skills.etp-awf-rerun:
+    path: .claude/skills/etp-awf-rerun/SKILL.md
+    stores: 增量重跑：检测变化、标失效、重置门禁、回到最早受影响阶段
+    readers: [main]
+    missing: block-stage
+
+  skills.etp-awf-review:
+    path: .claude/skills/etp-awf-review/SKILL.md
+    stores: 强制重跑 A5 独立评审
+    readers: [main]
+    missing: block-stage
+
+  skills.etp-awf-batch:
+    path: .claude/skills/etp-awf-batch/SKILL.md
+    stores: 多 US 批次：依赖、冲突串行、资源上限、逐个调单 US
+    readers: [main]
+    missing: block-stage
+
   skills.etp-awf-workflow:
     path: .claude/skills/etp-awf-workflow/SKILL.md
     stores: 状态机、产物协议、C01–C24、CE/AE、门禁、装配、编排规则
@@ -236,7 +279,7 @@ paths:
 # 优先级（低 → 高）：下面这些内建默认值 → 本文件的显式覆盖 → US 级 ART-01。
 # 任意一层缺失都回落到上一层，不报错。
 # 唯一例外：verify_mode 是"风险态度"而非"技术参数"，本文件也不给它默认值，
-# 必须由人在 /etp-awf-start 每次显式给出；缺失即拒绝启动。
+# 必须由人在 etp-awf-start 每次显式给出；缺失即拒绝启动。
 
 defaults:
   # null 表示"必须由人给"，不是"取代码默认"

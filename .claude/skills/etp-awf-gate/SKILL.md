@@ -1,12 +1,21 @@
 ---
+name: etp-awf-gate
 description: 执行 AWF 人工门禁 G1/G2/G3：按 verify_mode 分层展示阻断项与待决策项，记录用户决定并推进状态。绝不自动通过。
-argument-hint: <G1|G2|G3> [US-ID]
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 
-# /etp-awf-gate
+# 执行人工门禁（etp-awf-gate）
 
-参数：`$ARGUMENTS`（第一个是门禁，第二个可选 US ID）。
+## 使用前须具备的工具
+
+本流程需要 `Read`、`Write`、`Edit`、`Glob`、`Grep`、`Bash`，用于写 manifest 的 `approvals` 段并改状态。
+
+若当前会话缺少上述工具，**停下来向用户说明缺哪一个**，不要用替代手段绕过（例如用 `Bash` 拼 `git` 命令去模拟写 manifest）。
+
+**禁止**：改写 `01-source/raw.md` 与 `assets/`；改动 `--worktree` 下的业务代码；把 `dbx` 用于写操作。
+
+## 参数
+
+`<G1|G2|G3> [US-ID]`
 
 ## 1. 读取
 
@@ -36,11 +45,11 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 ```text
 门禁：G1
 本 US 为快速验证模式，门禁未评审，产物为 DRAFT，不得作为开发交接依据。
-approval_status 只能是 AUTO_SKIPPED（由 A0 在推进时写入），本命令不允许在此模式下写任何审批记录。
-要真实评审：/etp-awf-run --verify iterative（或 final），状态会从 WAITING_G1 开始补审。
+approval_status 只能是 AUTO_SKIPPED（由 A0 在推进时写入），本流程不允许在此模式下写任何审批记录。
+要真实评审：etp-awf-run --verify iterative（或 final），状态会从 WAITING_G1 开始补审。
 ```
 
-若 `workflow-manifest.yaml` 里 `status` 是 `WAITING_G*` 但 `verify_mode=quick`，说明 manifest 被人工改坏：报错指出不一致，要求先 `/etp-awf-rerun` 或用 `--verify` 升级，**不得**顺手写一个 `APPROVED`。
+若 `workflow-manifest.yaml` 里 `status` 是 `WAITING_G*` 但 `verify_mode=quick`，说明 manifest 被人工改坏：报错指出不一致，要求先 `etp-awf-rerun` 或用 `--verify` 升级，**不得**顺手写一个 `APPROVED`。
 
 ### `iterative`
 
@@ -115,7 +124,7 @@ BLOCKER-③ 租户隔离边界变更 → IMPACT-005
 
 1. 逐条向用户确认是否完成，记录 `closed_at` 与 `note`。
 2. 更新 `review-report.yaml` 的 `conditions[]`，生成 A5 新版本并重渲染 ART-51。
-3. 重新执行 C08；仍有 open 条件时不得进入 G3 通过流程，状态保持 `CONDITIONAL_RESOLUTION`，提示 `/etp-awf-review` 重跑 A5。
+3. 重新执行 C08；仍有 open 条件时不得进入 G3 通过流程，状态保持 `CONDITIONAL_RESOLUTION`，提示 `etp-awf-review` 重跑 A5。
 
 ### G3 通过
 
@@ -145,7 +154,7 @@ approvals:
 
 写入约束：
 
-- `status: AUTO_SKIPPED` **只允许**出现在 `verify_mode: quick`；本命令在 `quick` 下不写任何审批记录（该值由 A0 推进时写入，含义是「未评审」）。
+- `status: AUTO_SKIPPED` **只允许**出现在 `verify_mode: quick`；本流程在 `quick` 下不写任何审批记录（该值由 A0 推进时写入，含义是「未评审」）。
 - `verify_mode: final` 时**必须拒绝** `AUTO_SKIPPED`：发现即报错并要求改成真实结论。
 - `status` 与 `mode` 必须自洽：`iterative` 下 `elements_reviewed[]` 至少覆盖本 US 命中的全部 CE 项。
 - `rejected_to` 只有 `status ∈ {REJECTED, PARTIALLY_APPROVED}` 时才可非空。

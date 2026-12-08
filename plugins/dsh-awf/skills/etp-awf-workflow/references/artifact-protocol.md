@@ -174,7 +174,7 @@ baseline:
     base_commit: 8f3a9c2
     head_commit: 8f3a9c2        # 必须 == repository.base_commit，否则阻断
     created_at: 2026-12-04T09:05:00+08:00
-    created_by: /etp-awf-start
+    created_by: etp-awf-start
     ide_opened: false           # A3 首次 L1 检索成功并完成 ide_open_project 后置真
   knowledge_graph:
     provider: mcp
@@ -647,7 +647,7 @@ review:
 
 `independent_verification` 是硬性字段：没有这些数字，「独立复核」就会退化成一句话，C15 判 `fail`。
 
-**字段纪律**（A5 代理、`/etp-awf-review`、controller 三处必须一致，不得各写一套）：
+**字段纪律**（A5 代理、`etp-awf-review`、controller 三处必须一致，不得各写一套）：
 
 | 字段 | 类型 | 含义 |
 | --- | --- | --- |

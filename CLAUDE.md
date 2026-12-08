@@ -2,7 +2,7 @@
 
 本仓库通过 Claude Code 的多 Agent 能力运行 AWF，把「US 获取 → 需求澄清 → 代码影响分析 → 技术设计 → 独立评审 → 正式交付」标准化为一条可追溯、可中断、可回流的流程。
 
-**本文件服务于在被分析的存量系统仓库中运行本工作流的场景**，不描述工作流自身的开发。工作流资产在 `.claude/`（工作流脚本、子代理、技能、命令），产物在 `docs/awf/<US-ID>/`，被分析的业务代码在独立工作树里且**只读**。
+**本文件服务于在被分析的存量系统仓库中运行本工作流的场景**，不描述工作流自身的开发。工作流资产在 `.claude/`（工作流脚本、子代理、技能），产物在 `docs/awf/<US-ID>/`，被分析的业务代码在独立工作树里且**只读**。
 
 必读：
 
@@ -26,7 +26,7 @@
 - 从内部平台取回 US（含附件、图片、外部参考）并过滤出后端范围
 - 评估某个改动的代码影响范围、兼容性、多租户风险
 - 对已有技术方案做评审或评审整改
-- 输入 `/etp-awf-start`、`/etp-awf-run`、`/etp-awf-batch`、`/etp-awf-gate`、`/etp-awf-status`、`/etp-awf-rerun`、`/etp-awf-review`
+- 输入 `etp-awf-start`、`etp-awf-run`、`etp-awf-batch`、`etp-awf-gate`、`etp-awf-status`、`etp-awf-rerun`、`etp-awf-review`
 
 普通编码、修 bug、写单测不触发本工作流。
 
@@ -36,10 +36,14 @@
 | --- | --- | --- |
 | Workflow 脚本 | 状态路由、`agent()` 派发、收结构化结果、返回停点 | 无文件系统、无网络、**不能阻塞等人**、不能嵌套 |
 | 子代理 | 独立上下文执行一个阶段，可读写工作区 | **不能再派发**、无记忆、可能返回 `null` |
-| 技能 | 可复用规则与模板，被显式读取 | 不会被自动加载，靠强制阅读表 |
-| 命令 | 主线程人机交互，可读写、可等人 | 只存在于主线程 |
+| 技能 | 可复用规则、模板与操作流程，由主线程或子代理显式加载 | 不会被自动加载，靠强制阅读表；是文档不是代码，不能自己执行 |
 
-由此：A0 必须拆成**决策层（脚本）/ 执行层（`etp-awf-controller`）/ 门禁层（命令）**；`workflow-manifest.yaml` 的 `status` 只允许主线程命令与 controller 写；所有等待都是「停点」。
+**命令已并入技能**：原先的 `.claude/commands/etp-awf-*.md` 现在都是 `.claude/skills/etp-awf-*/SKILL.md`，与其它技能同一形态。区别只在**由谁加载、做什么**：
+
+- `etp-awf-workflow` 等**领域技能**提供规则与模板，供 A1–A5 子代理读取；
+- `etp-awf-start` / `-run` / `-gate` / `-status` / `-rerun` / `-review` / `-batch` 是**操作技能**，由主线程加载，负责改状态、写审批、建工作树这些"要等人、要写盘"的活。
+
+由此：A0 必须拆成**决策层（脚本）/ 执行层（`etp-awf-controller`）/ 门禁层（操作技能）**；`workflow-manifest.yaml` 的 `status` 只允许主线程加载操作技能与 controller 写；所有等待都是「停点」。
 
 ## 角色
 
@@ -47,7 +51,7 @@
 | --- | --- | --- | --- |
 | A0 决策层 | `.claude/workflows/awf.js`、`awf-batch.js` | 状态路由、派发顺序、停点、上限与预算守卫 | 不写文件 |
 | A0 执行层 | `etp-awf-controller` 子代理 | Preflight（含工作树/知识层校验）、八步校验、C01–C24、sha256 登记、ART-43 覆盖矩阵计算、ART-49 汇总、读修订指令 | 只写 `00-workflow/` |
-| A0 门禁层 | `/etp-awf-*` 命令 | 展示阻断项、记录人工结论、改状态、建工作树 | manifest 与产物目录 |
+| A0 门禁层 | `etp-awf-*` 操作技能 | 展示阻断项、记录人工结论、改状态、建工作树 | manifest 与产物目录 |
 | A1 | `etp-requirement-collector` | 取 US、固化快照、多模态识图、按 L0/L1 判边界、过滤后端范围 | `01-source/` |
 | A2 | `etp-requirement-analyst` | 规则与来源、AC、范围、术语校验、待决策、冲突 | `02-requirement/` |
 | A3 | `etp-impact-analyst` | 三级检索阶梯 + 运行时四通道 → 触点、风险、证据、数据与契约事实 | `03-impact/` |
@@ -62,7 +66,7 @@
 | `iterative` | 只裁核心要素 CE-01…CE-09 | 进 G1/G2/G3 | `VALID`，可交付 |
 | `final` | 全部模糊要素 AE-01…AE-09 | 进 G1/G2/G3，全审 | `VALID`，G3 后冻结 |
 
-`verify_mode` **没有默认值**，由人在 `/etp-awf-start --verify` 每次显式给出，缺失即拒绝启动。`change_tier`（T0/T1/T2）只决定分析深度，可由 `--tier` 指定，缺省取配置根 `defaults.change_tier`（T1）；**两个维度都只能升级不能降级**。
+`verify_mode` **没有默认值**，由人在 `etp-awf-start --verify` 每次显式给出，缺失即拒绝启动。`change_tier`（T0/T1/T2）只决定分析深度，可由 `--tier` 指定，缺省取配置根 `defaults.change_tier`（T1）；**两个维度都只能升级不能降级**。
 
 ## 硬性规则
 
@@ -81,9 +85,18 @@
 
 ## 技能表
 
+带 `-start/-run/-status/-gate/-rerun/-review/-batch` 后缀的是**操作技能**（主线程加载，即原 `etp-awf-*` 命令的替代）；其余是**领域技能**（规则与模板，由子代理按需读取）。
+
 | Skill | 何时读 | 提供什么 |
 | --- | --- | --- |
-| `etp-awf-workflow` | 每次 `/etp-awf-*`、每个子代理启动 | 状态机、产物协议、C01–C24 与 CE/AE 要素、门禁、上下文装配、编排规则 |
+| `etp-awf-workflow` | 每次加载操作技能、每个子代理启动 | 状态机、产物协议、C01–C24 与 CE/AE 要素、门禁、上下文装配、编排规则 |
+| `etp-awf-start` | 启动工作流 | 登记基线、建工作树、初始化产物目录与 manifest |
+| `etp-awf-run` | 推进阶段 | 按状态机派发 A1–A5，停在门禁/运行时等待/阻断 |
+| `etp-awf-status` | 查进度 | 状态、版本、失效与遗漏、C 规则结果、下一步建议（只读） |
+| `etp-awf-gate` | 人工门禁 | 展示阻断项与待决策项、记录审批人结论、改状态 |
+| `etp-awf-rerun` | 增量重跑 | 检测变化、按依赖标失效、重置门禁、回到最早受影响阶段 |
+| `etp-awf-review` | 强制重审 | 人工改设计后、关门禁条件后、`COMPLETED_AUTO` 升级后补审 A5 |
+| `etp-awf-batch` | 多 US 批次 | 按依赖/冲突/资源算本轮可推进集合，逐个跑单 US |
 | `etp-requirement-fetch` | A1 取 US | 平台对接（当前占位，待接平台接口） |
 | `etp-project-checklist` | A3/A4/A5 执行检查项 | 项目特有检查项（当前占位，待接在线文档） |
 | `etp-code-graph-query` | A3/A5/A4 检索前后 | **三级检索阶梯**：IDE 语义 → 图谱 → 静态降级；证据九型（含 `ide_index`） |

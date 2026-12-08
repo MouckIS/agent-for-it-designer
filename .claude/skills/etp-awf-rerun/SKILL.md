@@ -1,10 +1,21 @@
 ---
+name: etp-awf-rerun
 description: 检测产物、需求快照、知识层或基线变化，按依赖关系标记失效、重置门禁，并把工作流移到最早受影响阶段。
-argument-hint: <A1|A2|A3|A4|A5> [US-ID]
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 
-# /etp-awf-rerun
+# 增量重跑（etp-awf-rerun）
+
+## 使用前须具备的工具
+
+本流程需要 `Read`、`Write`、`Edit`、`Glob`、`Grep`、`Bash`，用于改 manifest 的 `stale[]` 与产物状态。
+
+若当前会话缺少上述工具，**停下来向用户说明缺哪一个**，不要用替代手段绕过（例如用 `Bash` 拼 `git` 命令去模拟写 manifest）。
+
+**禁止**：改写 `01-source/raw.md` 与 `assets/`；改动 `--worktree` 下的业务代码；把 `dbx` 用于写操作。
+
+## 参数
+
+`<A1|A2|A3|A4|A5> [US-ID]`
 
 ## 1. 检测变化
 
@@ -81,8 +92,8 @@ git log --oneline -1 -- .claude/skills/               # skills 版本线索
 失效: A3-001:v1, A4-001:v1, A5-001:v1（标记 STALE）
 重置门禁: G2, G3
 当前状态: A2_RUNNING
-verify_mode: iterative（不变；模式只能升级，如需升级用 /etp-awf-run --verify final）
-下一步: /etp-awf-run
+verify_mode: iterative（不变；模式只能升级，如需升级用 etp-awf-run --verify final）
+下一步: etp-awf-run
 ```
 
 知识层变化的输出示例：
@@ -93,7 +104,7 @@ verify_mode: iterative（不变；模式只能升级，如需升级用 /etp-awf-
 失效: A3-001:v2, A4-001:v1, A5-001:v1（标记 STALE）
 重置门禁: G2, G3
 当前状态: A3_RUNNING
-下一步: /etp-awf-run
+下一步: etp-awf-run
 ```
 
 ## 5. 禁止

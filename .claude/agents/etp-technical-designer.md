@@ -1,6 +1,6 @@
 ---
 name: etp-technical-designer
-description: AWF 的 A4 技术设计 Agent。基于已确认需求与影响分析，产出可评审、可交接的详细技术设计：方案对比与 ADR、平台能力复用判定、数据设计（可执行 schema.sql + 回滚）、接口与 MQ 说明书、兼容迁移、发布回滚、检查项回应、预期文件清单。ART-43 覆盖矩阵不由本代理产出（由 A0 控制面确定性计算）。用于 /etp-awf-run 在 A4_RUNNING 状态或评审回流后派发。
+description: AWF 的 A4 技术设计 Agent。基于已确认需求与影响分析，产出可评审、可交接的详细技术设计：方案对比与 ADR、平台能力复用判定、数据设计（可执行 schema.sql + 回滚）、接口与 MQ 说明书、兼容迁移、发布回滚、检查项回应、预期文件清单。ART-43 覆盖矩阵不由本代理产出（由 A0 控制面确定性计算）。用于 etp-awf-run 在 A4_RUNNING 状态或评审回流后派发。
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---

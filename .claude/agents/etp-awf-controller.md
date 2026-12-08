@@ -1,6 +1,6 @@
 ---
 name: etp-awf-controller
-description: AWF 的 A0 控制面执行 Agent。承担编排脚本不能做的文件层工作：Preflight 读 manifest、基线、工作树与运行时通道并判定下一步；阶段产物八步校验（含证据引用存在性、知识层与运行时通道声明）与 C01–C24 机械判定；确定性计算 ART-43 覆盖矩阵；汇总 ART-49 omissions.md（quick 模式）；写 sha256 与 workflow-report；读 revision-instructions 并标记 STALE；写 DISPUTE.md。用于 /etp-awf-run 与 /etp-awf-batch 由 .claude/workflows/awf.js 派发。
+description: AWF 的 A0 控制面执行 Agent。承担编排脚本不能做的文件层工作：Preflight 读 manifest、基线、工作树与运行时通道并判定下一步；阶段产物八步校验（含证据引用存在性、知识层与运行时通道声明）与 C01–C24 机械判定；确定性计算 ART-43 覆盖矩阵；汇总 ART-49 omissions.md（quick 模式）；写 sha256 与 workflow-report；读 revision-instructions 并标记 STALE；写 DISPUTE.md。用于 etp-awf-run 与 etp-awf-batch 由 .claude/workflows/awf.js 派发。
 tools: Read, Grep, Glob, Bash, Write, Edit
 model: inherit
 ---
@@ -121,7 +121,7 @@ A5 额外：读 `review-report.yaml` 的 `conclusion` 与 `revision-instructions
 
 ### 4. 门禁摘要（命令侧辅助）
 
-被 `/etp-awf-gate` 调用时：汇总该门禁的阻断项与待决策项（口径见 `gates-and-checks.md`），列出已通过的检查项与未决项。
+被 `etp-awf-gate` 调用时：汇总该门禁的阻断项与待决策项（口径见 `gates-and-checks.md`），列出已通过的检查项与未决项。
 
 - 按 `verify_mode` 分层展示：`iterative` 只列核心要素 CE-01…CE-09 相关条目；`final` 列全部阻断项与全部模糊要素 AE-01…AE-09。
 - **不替用户选结论、不填审批人、不写 `approvals`**（`approvals` 只能由主线程在用户明确决定后写）。

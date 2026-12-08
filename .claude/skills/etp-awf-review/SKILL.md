@@ -1,10 +1,21 @@
 ---
+name: etp-awf-review
 description: 强制重新执行 A5 独立设计评审。适用于人工修改设计后、关闭 CONDITIONAL_RESOLUTION 条件后、或 COMPLETED_AUTO 升级为 iterative/final 后的补审。
-argument-hint: [US-ID]
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Workflow
 ---
 
-# /etp-awf-review
+# 强制重新评审（etp-awf-review）
+
+## 使用前须具备的工具
+
+本流程需要 `Read`、`Write`、`Edit`、`Glob`、`Grep`、`Bash`、`Workflow`，用于调用 `Workflow` 重跑 A5，并写 `05-review/`。
+
+若当前会话缺少上述工具，**停下来向用户说明缺哪一个**，不要用替代手段绕过（例如用 `Bash` 拼 `git` 命令去模拟写 manifest）。
+
+**禁止**：改写 `01-source/raw.md` 与 `assets/`；改动 `--worktree` 下的业务代码；把 `dbx` 用于写操作。
+
+## 参数
+
+`[US-ID]`
 
 ## 1. 前置检查
 
@@ -12,12 +23,12 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Workflow
 - 若 `review-report.yaml` 已存在：把当前 `05-review/*` 复制到 `05-review/revision-history/round-<n>/` 留档，再生成新版本。
 - 依据当前 `status` 决定起点（下表），不满足则拒绝：
 
-| 当前 status | 本命令的行为 |
+| 当前 status | 本流程的行为 |
 | --- | --- |
 | `A5_RUNNING` | 正常重跑 A5（人工修改设计后要独立复核） |
 | `CONDITIONAL_RESOLUTION` | **关闭条件后的重跑**：确认 `review-report.yaml` 的 `conditions[]` 已全部 `closed`（`closed_at`/`note` 齐全）→ 置 `A5_RUNNING` → 重跑 A5 复核原条件是否真的关闭 → 重新执行 C08 |
-| `COMPLETED_AUTO` | **升级后的补审**：需用户先执行 `/etp-awf-run --verify iterative`（或 `final`）把 `verify_mode` 升级；本命令把状态从 `WAITING_G1` 开始补审（**不直接跳到 A5**，`quick` 从未评审 G1/G2，直接补 A5 会让 A5 建在没有人工裁决过的需求上）。若 `verify_mode` 仍是 `quick`，直接拒绝并说明。 |
-| 其他 | 拒绝，提示先 `/etp-awf-status` 或 `/etp-awf-rerun` |
+| `COMPLETED_AUTO` | **升级后的补审**：需用户先执行 `etp-awf-run --verify iterative`（或 `final`）把 `verify_mode` 升级；本流程把状态从 `WAITING_G1` 开始补审（**不直接跳到 A5**，`quick` 从未评审 G1/G2，直接补 A5 会让 A5 建在没有人工裁决过的需求上）。若 `verify_mode` 仍是 `quick`，直接拒绝并说明。 |
+| 其他 | 拒绝，提示先 `etp-awf-status` 或 `etp-awf-rerun` |
 
 - 更新 `workflow-manifest.yaml`：状态 → `A5_RUNNING`，`review_rounds` 保持不变（由 A5 返回后递增）。
 
@@ -38,7 +49,7 @@ Workflow({
 })
 ```
 
-`agentType` 由脚本内部按阶段指定为 `etp-design-reviewer`，prompt 由脚本按 `orchestration-rules.md` §2 子代理派发协议装配（含 12 项），额外要求（本命令在回收结果时逐条核对）：
+`agentType` 由脚本内部按阶段指定为 `etp-design-reviewer`，prompt 由脚本按 `orchestration-rules.md` §2 子代理派发协议装配（含 12 项），额外要求（本流程在回收结果时逐条核对）：
 
 - 必须做独立检索，记录**检索词与次数**：L1 ≥10、L2 ≥3、R1 ≥1（若可用）、R2 ≥1（若可用）；未达标即 `C15` fail。
 - 必须**独立复算覆盖矩阵**（不读 A4/ART-43 的结论），并与 `04-design/design-coverage.yaml` 比对差异。
@@ -63,7 +74,7 @@ Workflow({
 | `FAIL` 且轮次 ≤2 | `DESIGN_REVISION` | `DESIGN_REVISION` |
 | `FAIL` 且轮次 >2 | 写 `05-review/DISPUTE.md`，`BLOCKED` | 同左 |
 
-`CONDITIONAL_RESOLUTION` 不得直接进 `WAITING_G3`：条件必须由人逐条关闭后再次执行本命令。
+`CONDITIONAL_RESOLUTION` 不得直接进 `WAITING_G3`：条件必须由人逐条关闭后再次执行本流程。
 
 ## 4. 输出
 
@@ -75,7 +86,7 @@ verify_mode: iterative
 独立检索: l1=14/10, l2=5/3, r1=2/1, r2=1/1, degraded=[]
 重算差异: 覆盖矩阵 1 处（IMPACT-007 无 FILE 归属）| D: 0 处 | I: 1 处（I08 消费方漏 1 个）
 检查项: D=12/12 独立执行, I=12/12 独立执行, S=15/15
-下一步: 条件由人关闭后 /etp-awf-review（状态 CONDITIONAL_RESOLUTION）
+下一步: 条件由人关闭后 etp-awf-review（状态 CONDITIONAL_RESOLUTION）
 ```
 
 ## 5. 禁止

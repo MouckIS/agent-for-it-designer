@@ -1,12 +1,21 @@
 ---
+name: etp-awf-start
 description: 启动 AWF 工作流：登记并校验用户提供的人工基线，创建 US 工作树，初始化产物目录与 manifest。不建立基线，不做需求分析。
-argument-hint: <US-ID> [US 链接或文件路径] --verify <quick|iterative|final> [--tier <T0|T1|T2>] --worktree <工作树路径>
-allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 
-# /etp-awf-start
+# 启动 AWF 工作流（etp-awf-start）
 
-参数：`<US-ID> [US 链接或文件路径] --verify <quick|iterative|final> [--tier <T0|T1|T2>] --worktree <路径>`
+## 使用前须具备的工具
+
+本流程需要 `Read`、`Write`、`Edit`、`Glob`、`Grep`、`Bash`，用于写文件（产物目录、manifest、基线登记）与执行 `git worktree`。
+
+若当前会话缺少上述工具，**停下来向用户说明缺哪一个**，不要用替代手段绕过（例如用 `Bash` 拼 `git` 命令去模拟写 manifest）。
+
+**禁止**：改写 `01-source/raw.md` 与 `assets/`；改动 `--worktree` 下的业务代码；把 `dbx` 用于写操作。
+
+## 参数
+
+`<US-ID> [US 链接或文件路径] --verify <quick|iterative|final> [--tier <T0|T1|T2>] --worktree <工作树路径>`
 
 - `US-ID` 必填。
 - 第二个位置参数可选：平台链接或本地文件路径；都缺时询问。
@@ -16,9 +25,9 @@ allowed-tools: Read, Write, Edit, Glob, Grep, Bash
 
 ## 1. 读取协议
 
-1. `.claude/workflows/awf.js`（可执行编排脚本，本命令不执行它，只对齐其产物约定与 `args`：`{usId, usRef, verifyMode, changeTier, worktree, maxActions}`）
+1. `.claude/workflows/awf.js`（可执行编排脚本，本流程不执行它，只对齐其产物约定与 `args`：`{usId, usRef, verifyMode, changeTier, worktree, maxActions}`）
 2. `.claude/skills/etp-awf-workflow/SKILL.md` 与 `.claude/skills/etp-awf-workflow/references/artifact-protocol.md`、`.claude/skills/etp-awf-workflow/references/state-machine.md`、`.claude/skills/etp-awf-workflow/references/orchestration-rules.md`
-3. 仓库根 `AGENTS.md` 的第 1 章（L0 财经云系统架构）与第 2 章（L1 ETP 关联交易）——本命令只登记它们的哈希，不改内容
+3. 仓库根 `AGENTS.md` 的第 1 章（L0 财经云系统架构）与第 2 章（L1 ETP 关联交易）——本流程只登记它们的哈希，不改内容
 
 ## 2. 建目录
 
@@ -28,7 +37,7 @@ mkdir -p docs/awf/<US-ID>/{00-workflow,01-source/assets,02-requirement,03-impact
 
 用户给了本地 US 文件时，复制为 `docs/awf/<US-ID>/01-source/raw.md`；给了平台链接时留空，由 A1 获取。
 
-若目标目录已有 `workflow-manifest.yaml`，**停止**并提示使用 `/etp-awf-status`，不要覆盖。
+若目标目录已有 `workflow-manifest.yaml`，**停止**并提示使用 `etp-awf-status`，不要覆盖。
 
 批次模式：`docs/awf/portfolio.yaml`（ART-04）由人工登记，包含批次内所有 US、依赖、冲突与资源上限。文件不存在时按单 US 处理，`portfolio_id` 写 `null`。
 
@@ -61,7 +70,7 @@ git -C <被测仓库根> worktree add <worktree-path> -b awf/<US-ID> <base-branc
 1. **立即停下**，不做任何后续步骤（不写 ART-00/01，不初始化 manifest）；
 2. 输出**确切执行的命令**与**错误原文**（完整贴出，不摘要、不改写）；
 3. **不得自行换路径重试**（换路径会把基线搞乱），不得自行 `git branch -D` 或 `git worktree remove`；
-4. 提示用户处置后重新执行本命令。
+4. 提示用户处置后重新执行本流程。
 
 ### 3.4 成功后校验
 
@@ -80,7 +89,7 @@ worktree:
   head_commit: <sha>
   base_branch: <base-branch>
   created_at: <ISO8601>
-  created_by: /etp-awf-start
+  created_by: etp-awf-start
   ide_opened: false            # A3 首次检索时由 A3 置真
   worktree_list_verified: true
 ```
@@ -217,5 +226,5 @@ risk_flags: []
 基线 BASE-001：repo fincloud-etp@release/10.x@8f3a9c2 / graph graph-20261204-001@8f3a9c2 / L0+L1 已哈希 / docs v1 / skills 11 项
 工作树：/home/dev/wt/etp-wt-US-2026-011（分支 awf/US-2026-011，HEAD 8f3a9c2 == base_commit）
 运行时通道：R1 可用[etp_dev_readonly] / R2 可用 / R3 不可用（配置中心入口未登记）/ R4 可用
-下一步：/etp-awf-run
+下一步：etp-awf-run
 ```

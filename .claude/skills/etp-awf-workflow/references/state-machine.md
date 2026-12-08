@@ -28,13 +28,13 @@
 
 ## 2. 迁移规则
 
-1. 只有 A0 可以改 `workflow-manifest.yaml.status`：门禁层 `/etp-awf-*` 命令与执行层 `etp-awf-controller`。A1–A5 只写自己阶段目录，写状态即越界。
+1. 只有 A0 可以改 `workflow-manifest.yaml.status`：门禁层 ``etp-awf-*` 操作技能与执行层 `etp-awf-controller`。A1–A5 只写自己阶段目录，写状态即越界。
 2. 每次迁移写 `00-workflow/workflow-report.md`：时间、从状态、到状态、触发原因、操作者。
 3. 迁移前必须满足当前状态的「退出条件」（§3），否则保持原状态并记录失败原因。
 4. 同一状态可重复进入（重跑、回流），但必须递增对应产物版本，不得复用旧版本号。
 5. **`quick` 模式不进入 `WAITING_G*`**：`A2_RUNNING`/`A3_RUNNING` 直接进下一阶段，`A5_RUNNING` 结论 `PASS` 时进 `COMPLETED_AUTO`。`quick` 下出现任何 `WAITING_G*` 都是脚本缺陷。
 6. **`COMPLETED_AUTO` 不可交付、不可原地升级为 `COMPLETED`**：用户先把 `verify_mode` 显式升级为 `iterative`/`final`（记 ART-03 审计），状态置 `WAITING_G1`，从 G1 起**补审**已产出的全部阶段；补审通过后按正常链路走到 `WAITING_G3`。降级（`final`→`iterative`→`quick`）一律禁止，只能重开新 US。
-7. **`CONDITIONAL_RESOLUTION` 是停点**：条件由人逐条 `closed` 后执行 `/etp-awf-review` 重跑 A5；C08 复跑通过才进 `WAITING_G3`。条件未关闭就尝试进 G3，由 controller 拒绝（§3 `CONDITIONAL_RESOLUTION` 行）。
+7. **`CONDITIONAL_RESOLUTION` 是停点**：条件由人逐条 `closed` 后执行 `etp-awf-review` 重跑 A5；C08 复跑通过才进 `WAITING_G3`。条件未关闭就尝试进 G3，由 controller 拒绝（§3 `CONDITIONAL_RESOLUTION` 行）。
 8. `COMPLETED` 后重新打开：先按 `orchestration-rules.md` §4 判定失效范围，再迁移到最早受影响阶段，并清除 G3 记录。
 9. 计数器上限：`revision_round ≤ 2`、`baseline_rerun ≤ 1`、`g3_rejection ≤ 2`、`g1_rejection ≤ 3`、`g2_rejection ≤ 3`；超限一律 `BLOCKED` + `DISPUTE.md`。
 
@@ -64,7 +64,7 @@
 
 - 恢复时先读 manifest：若状态为 `*_RUNNING` 且对应产物已存在，先校验产物，再决定「复用/重做」，不得盲目重生成。
 - 恢复时若发现 `stale[]` 非空，先处理最早失效阶段。
-- 重复执行 `/etp-awf-run` 不得产生重复 bundle；只有内容变化才递增版本。
+- 重复执行 `etp-awf-run` 不得产生重复 bundle；只有内容变化才递增版本。
 - 上游 US 未完成时，下游不得在 `WAITING_DEPENDENCY` 状态下自行继续。
 - `WAITING_RUNTIME_EVIDENCE` 恢复时，先核对 `runtime_channels` 是否真的变了（改登记也算人工操作，需留痕）。
 
