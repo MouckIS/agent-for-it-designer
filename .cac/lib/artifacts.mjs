@@ -63,7 +63,7 @@ function stripContentHash(doc) {
   return clone
 }
 
-/** 文件字节哈希，用于 ART-02 登记与占位过期判定。 */
+/** 文件字节哈希，用于占位过期判定与门禁哈希链。 */
 export function fileHash(buffer) {
   return `sha256:${createHash('sha256').update(buffer).digest('hex')}`
 }

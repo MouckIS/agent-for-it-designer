@@ -40,6 +40,7 @@ import {
   checkC18,
   checkC20,
   checkA3Evidence,
+  checkA3Dimensions,
   checkA5Independence,
   checkA3Retrieval,
   loadUs,
@@ -157,6 +158,8 @@ function goodArtifacts() {
         id: 'IMPACT-007',
         rule_refs: ['R-004'],
         acceptance_refs: ['AC-004'],
+        dimensions: ['D2', 'D3'],
+        horizontal_kinds: ['db'],
         target: { module: 'refund', file: 'src/RefundService.java', symbol: 'applyRefund', line: 142 },
         impact_type: 'mandatory',
         evidence: [
@@ -175,6 +178,8 @@ function goodArtifacts() {
         id: 'IMPACT-009',
         rule_refs: ['R-004'],
         acceptance_refs: [],
+        dimensions: ['D2', 'D3'],
+        horizontal_kinds: ['api'],
         target: { module: 'refund', file: 'src/CsRefundController.java', symbol: 'csRefund', line: 31 },
         impact_type: 'potential',
         evidence: [{ type: 'static_analysis', reference: 'file:src/CsRefundController.java:31', confidence: 'medium' }],
@@ -186,6 +191,7 @@ function goodArtifacts() {
       },
     ],
     retrieval: {
+      analysis_mode: 'dimensions',
       mode: 'semantic',
       static_reviewed: true,
       degraded: [],
@@ -196,9 +202,27 @@ function goodArtifacts() {
         horizontal_check: true,
         baseline_compare: true,
         risk_and_conflict: true,
-        horizontal: { db: 2, cache: 0, mq: 1, api: 3, permission: 1, tenant: 2 },
+        // 必须是 impacts[].horizontal_kinds 的投影：db=1（IMPACT-007）、api=1（IMPACT-009）
+        horizontal: { db: 1, cache: 0, mq: 0, api: 1, permission: 0, tenant: 0 },
+      },
+      dimensions: {
+        D1: {
+          status: 'produced',
+          steps: { entry_point_mapping: true, static_review: true, baseline_compare: true },
+          horizontal: {},
+          // 本仓库知识图谱尚未实现（AGENTS.md 第 4 章），只能走代码入口映射
+          knowledge_source: 'code_entry_mapping',
+          business_chain_confidence: 'medium',
+        },
+        D2: { status: 'produced', steps: { blast_radius: true, static_review: true }, horizontal: {} },
+        D3: { status: 'produced', steps: { static_review: true, horizontal_check: true }, horizontal: { db: 1, cache: 0, mq: 0, api: 1 } },
+        D4: { status: 'produced', steps: { static_review: true, baseline_compare: true, horizontal_check: true }, horizontal: { permission: 0, tenant: 0 } },
       },
     },
+    cross_checks: [
+      { type: 'requirement_code_match', finding: 'R-004 的余额校验缺口在 applyRefund:142 有静态证据，需求与代码证据一致' },
+      { type: 'business_graph_gap', finding: '业务知识图谱未建：上下游业务链路与历史行为结论降级为 potential' },
+    ],
     conflicts: [],
     evidence_gaps: [],
     checklist: [],
@@ -307,7 +331,7 @@ function goodArtifacts() {
   })
 
   return {
-    'ART-01': { baseline_id: baselineId, repository: 'org/etp@8f3a9c2', knowledge_graph: { version: 'g1', lag_commits: 0, lag_policy: 10 }, platform_context: 'AGENTS.md#L0,L1', documentation: { docs: [] }, skills: 'v5', runtime_channels: 'R1=off', modules: ['refund'] },
+    'ART-01': { baseline_id: baselineId, repository: 'org/etp@8f3a9c2', knowledge_graph: { status: 'committed', commit: '8f3a9c2', path: 'docs/', lag_commits: 0 }, platform_context: 'AGENTS.md#L0,L1', documentation: { docs: [] }, skills: 'cac-awf@1.0.0', runtime_channels: 'R1=off', modules: ['refund'] },
     'ART-10': art10,
     'ART-11': md(art10Header, '# 后端范围\n\nBLK-001 BLK-003'),
     'ART-20': art20,
@@ -409,10 +433,13 @@ test('risk 由 hits 算出，无命中不得低于 MEDIUM', () => {
   assert.equal(riskFromHits(['RSK-12']), 'INFO')
 })
 
-test('产物总表覆盖 ART-00…ART-52', () => {
-  for (const id of ['ART-00', 'ART-01', 'ART-02', 'ART-03', 'ART-04', 'ART-10', 'ART-11', 'ART-20', 'ART-21', 'ART-22', 'ART-30', 'ART-31', 'ART-32', 'ART-40', 'ART-41', 'ART-42', 'ART-43', 'ART-44', 'ART-50', 'ART-51', 'ART-52']) {
+test('产物总表覆盖 ART-00…ART-52（不含已删除的 ART-02 / ART-03）', () => {
+  for (const id of ['ART-00', 'ART-01', 'ART-04', 'ART-10', 'ART-11', 'ART-20', 'ART-21', 'ART-22', 'ART-30', 'ART-31', 'ART-32', 'ART-40', 'ART-41', 'ART-42', 'ART-43', 'ART-44', 'ART-50', 'ART-51', 'ART-52']) {
     assert.ok(ARTIFACTS[id], `缺 ${id}`)
   }
+  // ART-02 产物清单与 ART-03 工作流报告已精简：其内容由 ART-00 与 git 历史承载
+  assert.equal(ARTIFACTS['ART-02'], undefined, 'ART-02 应已删除')
+  assert.equal(ARTIFACTS['ART-03'], undefined, 'ART-03 应已删除')
   assert.equal(ARTIFACTS['ART-43'].producer, 'adapter')
   assert.deepEqual(BUNDLE_PREFIX, { A1: 'A1', A2: 'A2', A3: 'A3', A4: 'A4', A5: 'A5' })
 })
@@ -573,6 +600,175 @@ test('负例：横向六类漏查 → A3 检索 FAIL', () => {
   const r = checkA3Retrieval(art)
   assert.equal(r.passed, false)
   assert.ok(r.failures.some((f) => f.includes('horizontal.tenant')))
+})
+
+// ── A3 维度拆分留痕（并行后最关键的一道闸）─────────────────────────────────
+
+test('A3 维度留痕正例通过', () => {
+  const r = checkA3Dimensions(good)
+  assert.equal(r.passed, true, r.failures.join('；'))
+})
+
+test('负例：顶层 static_reviewed=true 掩盖 D3 未做静态复核（OR 洗白）', () => {
+  const art = clone(good)
+  art['ART-30'].retrieval.dimensions.D3.steps.static_review = false
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('D3') && f.includes('static_review')), r.failures.join('；'))
+})
+
+test('负例：维度报 failed（整类影响未分析）', () => {
+  const art = clone(good)
+  art['ART-30'].retrieval.dimensions.D4.status = 'failed'
+  art['ART-30'].retrieval.dimensions.D4.evidence_gap = {
+    what: '权限与租户隔离触点未识别',
+    why_static_insufficient: '租户上下文由框架注入，静态无法确定拦截点',
+    would_mislead: '设计若漏掉租户校验会串租户',
+    how_to_fill: '查预发租户上下文注入点或由架构确认',
+  }
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('status=failed')), r.failures.join('；'))
+})
+
+test('负例：维度整体缺失（D4 不在场）', () => {
+  const art = clone(good)
+  delete art['ART-30'].retrieval.dimensions.D4
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('D4') && f.includes('缺失')), r.failures.join('；'))
+})
+
+test('负例：横向计数造假（顶层与维度都写 3，触点实际 1）', () => {
+  const art = clone(good)
+  art['ART-30'].retrieval.stats.horizontal.db = 3
+  art['ART-30'].retrieval.dimensions.D3.horizontal.db = 3
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('horizontal.db') && f.includes('重算')), r.failures.join('；'))
+})
+
+test('负例：横向归属串位（D2 写了 D3 独占的 db）', () => {
+  const art = clone(good)
+  art['ART-30'].retrieval.dimensions.D2.horizontal = { db: 1 }
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('非本维度归属')), r.failures.join('；'))
+})
+
+test('负例：横向类触点未由归属维度报出', () => {
+  const art = clone(good)
+  art['ART-30'].impacts[0].dimensions = ['D2'] // db 归 D3
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('归属维度 D3')), r.failures.join('；'))
+})
+
+test('负例：触点缺 horizontal_kinds（横向计数无法复算）', () => {
+  const art = clone(good)
+  delete art['ART-30'].impacts[0].horizontal_kinds
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('horizontal_kinds')), r.failures.join('；'))
+})
+
+test('负例：归并后触点 ID 撞号', () => {
+  const art = clone(good)
+  art['ART-30'].impacts[1].id = 'IMPACT-007'
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('出现 2 次')), r.failures.join('；'))
+})
+
+test('负例：无业务图谱却给高置信业务链路结论', () => {
+  const art = clone(good)
+  art['ART-30'].retrieval.dimensions.D1.business_chain_confidence = 'high'
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('business_chain_confidence=high')), r.failures.join('；'))
+})
+
+test('负例：无业务图谱却未登记 business_graph_gap', () => {
+  const art = clone(good)
+  art['ART-30'].cross_checks = art['ART-30'].cross_checks.filter((c) => c.type !== 'business_graph_gap')
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('business_graph_gap')), r.failures.join('；'))
+})
+
+test('负例：整合者未做需求与代码证据交叉校验', () => {
+  const art = clone(good)
+  art['ART-30'].cross_checks = art['ART-30'].cross_checks.filter((c) => c.type !== 'requirement_code_match')
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('requirement_code_match')), r.failures.join('；'))
+})
+
+test('负例：交叉校验只登记类型不写结论', () => {
+  const art = clone(good)
+  art['ART-30'].cross_checks.push({ type: 'duplicate_impact' })
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('缺 finding')), r.failures.join('；'))
+})
+
+test('负例：降级维度未写降级原因', () => {
+  const art = clone(good)
+  art['ART-30'].retrieval.dimensions.D2.status = 'degraded'
+  art['ART-30'].retrieval.dimensions.D2.evidence_gap = {
+    what: '图谱不可用',
+    why_static_insufficient: 'L2 图谱超时',
+    would_misleave: 'x',
+    how_to_fill: '重试',
+  }
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('degraded_reason')), r.failures.join('；'))
+})
+
+test('负例：自造未登记的维度', () => {
+  const art = clone(good)
+  art['ART-30'].retrieval.dimensions.D5 = { status: 'produced', steps: {}, horizontal: {} }
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('未登记的维度')), r.failures.join('；'))
+})
+
+test('负例：analysis_mode 缺失（单实例还是四维度必须显式声明）', () => {
+  const art = clone(good)
+  delete art['ART-30'].retrieval.analysis_mode
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('analysis_mode')), r.failures.join('；'))
+})
+
+test('single 模式：必须写理由，且不做维度要求', () => {
+  const art = clone(good)
+  art['ART-30'].retrieval.analysis_mode = 'single'
+  art['ART-30'].retrieval.single_mode_reason = 'T0 单文件变更，四维度成本高于收益'
+  delete art['ART-30'].retrieval.dimensions
+  for (const i of art['ART-30'].impacts) delete i.dimensions
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, true, r.failures.join('；'))
+  assert.equal(r.pendingHuman.length, 1, '单实例模式必须提醒 G2 确认盲区')
+})
+
+test('负例：single 模式缺理由', () => {
+  const art = clone(good)
+  art['ART-30'].retrieval.analysis_mode = 'single'
+  delete art['ART-30'].retrieval.dimensions
+  for (const i of art['ART-30'].impacts) delete i.dimensions
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('single_mode_reason')), r.failures.join('；'))
+})
+
+test('负例：顶层 evidence_gaps[] 四要素缺一', () => {
+  const art = clone(good)
+  art['ART-30'].evidence_gaps = [{ gap_id: 'GAP-001', impact_id: 'IMPACT-007', what: 'a', why_static_insufficient: 'b', would_mislead: 'c' }]
+  const r = checkA3Dimensions(art)
+  assert.equal(r.passed, false)
+  assert.ok(r.failures.some((f) => f.includes('how_to_fill')), r.failures.join('；'))
 })
 
 test('负例：mandatory 触点无设计落点 → C05 FAIL', () => {

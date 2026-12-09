@@ -274,7 +274,7 @@ accepted_gaps:
 
 ## 8. `BLOCKED` 的标准输出（三样东西）
 
-### 1. 阻断卡（写进 `ART-03`）
+### 1. 阻断卡（写进 `ART-00.blocked_reasons[]`）
 
 ```yaml
 blocked_reasons:
@@ -303,7 +303,7 @@ blocked_reasons:
 
 ## 9. 降级的三条底线
 
-1. **降级必须留痕**：每一种降级都要写进 `ART-03.degradations[]`（什么能力不可用、影响了哪些结论、置信度如何变化）。
+1. **降级必须留痕**：每一种降级都要写进产物的 `degradations[]`（什么能力不可用、影响了哪些结论、置信度如何变化）。
 2. **降级不能改变门禁**：能力不可用不等于门禁可以通过。要么补证据，要么走 `accepted_gaps`。
 3. **降级要有上限**：`evidence_gap` 占 `mandatory` 触点的比例超过 30% 时**必须** `BLOCKED`。
 
@@ -328,7 +328,7 @@ blocked_reasons:
 
 1. Workflow 校验适配器基于 diff、文件 hash 与版本引用计算受影响范围，**不做业务语义猜测**。
 2. 专业 Subagent 生成内容变化后的新 bundle，旧版本留 git（不覆盖）。
-3. 下游 bundle 置 `artifact.status: STALE`，并在 `ART-02` 记录。
+3. 下游 bundle 置 `artifact.status: STALE`，并在 `ART-00.stale[]` 记录。
 4. A0 通过操作技能向 `ART-00.stale[]` 追加 `{stage, ref, reason, at, run_id}`。
 5. `*_text` 类型只重渲染、更新 `render_revision` 并写 `human_edits[]`；**语义变化必须重派对应专业 Subagent**。
 6. A0 按事实源规则重置受影响门禁，Workflow 不自行清除审批。

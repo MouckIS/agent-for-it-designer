@@ -8,8 +8,6 @@
 | --- | --- | --- | --- | --- | --- |
 | ART-00 | 工作流清单 | A0 | 全体 | YAML | `00-workflow/` |
 | ART-01 | 分析基线 | 人工提供，A0 登记 | A1–A5 | YAML | `00-workflow/` |
-| ART-02 | 产物清单 | 适配器生成，A0 持久化 | A0 / WF1 / WF2 | YAML | `00-workflow/` |
-| ART-03 | 工作流报告 | Workflow 提供记录，A0 写入 | 人 | MD | `00-workflow/` |
 | ART-04 | 批次清单 | 人/A0 | A1–A5 | YAML | `00-workflow/` |
 | ART-10 | 需求快照包 | A1 | A2 | YAML | `01-source/` |
 | ART-11 | 后端范围 | A1 | A2 / G1 | MD | `01-source/` |
@@ -35,8 +33,6 @@ docs/awf/US-2026-001/
 ├── 00-workflow/
 │   ├── workflow-manifest.yaml          # ART-00
 │   ├── analysis-baseline.yaml          # ART-01
-│   ├── artifact-manifest.yaml          # ART-02
-│   ├── workflow-report.md              # ART-03
 │   └── portfolio.yaml                  # ART-04（批次模式）
 ├── 01-source/
 │   ├── source-package.yaml             # ART-10
@@ -131,7 +127,7 @@ C18 = (render.version == source.version)
 
 1. bundle 内**所有文件版本相同**。`ART-20/21/22` 同属 `A2-001`，全部 v2。
 2. 新版本 = 旧版本 + 1，**不跳号**。
-3. 追加新版本前，必须能在 `ART-02` 里看到旧版本的 `sha256` 记录（不覆盖历史）。
+3. 追加新版本前，旧版本必须留在 git 里可查（`sha256` 由 git 历史保证，不覆盖历史）。
 4. 被替代的旧版本：`status: SUPERSEDED`（已被新版本替代）或 `status: STALE`（上游变了，本阶段要重算）。**两者不同**：`SUPERSEDED` 是「这版已经不用了」，`STALE` 是「这版要重做但还没做」。
 5. `final` 是终态，不可原地修改；要改必须新版本，旧版本保持 `final` 与 `frozen_at`。
 6. `render_revision` 只用于渲染件重排（如修订错别字），**不改变 `version`**，不触发下游失效。
@@ -188,16 +184,18 @@ rows:
 
 **为什么 `Missing` 不自动阻断**：存量系统的很多需求是「本期只改一半」，强行 100% 覆盖会逼出假覆盖。真正该做的是**让缺口可见**，由人在 G3 决定接不接受。
 
-## 7. ART-01 分析基线（六项必须由人提供）
+## 7. ART-01 分析基线（唯一锚点 `base_commit`）
+
+人只定 `base_commit`；其余各项都是这个 commit 的内容投影，由 A0 从工作树推导，不向人索取。
 
 ```yaml
 baseline_id: BASE-001
-repository: fincloud-etp/release/10.x@8f3a9c2     # 必须含 base_commit
+repository: fincloud-etp/release/10.x@8f3a9c2     # 人定的唯一锚点，必须含 base_commit
 knowledge_graph:
-  version: kg-2026-12-01
-  commit: 8f3a9c2
-  lag_commits: 0
-  lag_policy: 10
+  status: unavailable                            # 归档在仓库 docs/ 下；未建则 unavailable
+  commit: 8f3a9c2                                # 恒等于 base_commit
+  path: docs/
+  lag_commits: 0                                 # 同 commit，不存在滞后
 platform_context: AGENTS.md#L0,L1@sha256:...       # L0/L1 章节标识与 content_hash
 documentation:
   docs:
@@ -209,8 +207,8 @@ documentation:
       applicable_modules: [refund]
       content_hash: sha256:...
       path: docs/spec/tenant-isolation.md
-skills: awf-v5
-runtime_channels: R1_dbx=off,R2_debugger=off,R3_platform=off,R4_observability=off
+skills: cac-awf@1.0.0                            # 读自 plugin.json
+runtime_channels: R1_dbx=on,R2_debugger=off,R3_platform=off,R4_observability=off
 modules: [refund]
 worktree:
   path: /abs/path/wt-etp-US-2026-001
@@ -219,7 +217,7 @@ worktree:
   head_commit: 8f3a9c2        # 必须等于 base_commit
 ```
 
-**插件不会用当前 HEAD 猜基线，也不会替你补 L0/L1 章节。** 缺任一项即拒绝启动。
+**A0 不替人写内容，也不即席探测运行时通道。** L0/L1 由人维护，A0 不验收它是否填完——文件存在即登记 `content_hash`。`knowledge_graph: unavailable` 与通道 `off` 都是合法状态，不阻断启动。
 
 ### 规范库三条硬规则
 

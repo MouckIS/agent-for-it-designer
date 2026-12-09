@@ -18,6 +18,13 @@ import { asArray, asObject, isNonEmptyString } from './util.mjs'
 import { BATCH_SWEEP, STAGE_PRE_GATE, TRANSITION_SWEEP } from './constants.mjs'
 import {
   ARTIFACTS,
+  A3_ANALYSIS_MODES,
+  A3_BUSINESS_KNOWLEDGE_SOURCES,
+  A3_CROSS_CHECK_TYPES,
+  A3_DIMENSIONS,
+  A3_DIMENSION_STATUS,
+  A3_HORIZONTAL_KINDS,
+  A3_STEP_KEYS,
   BEHAVIOR_CHANGE,
   CHECKS,
   CHECK_RESULTS,
@@ -449,17 +456,271 @@ export function checkA3Retrieval(art) {
   if (retrieval.static_reviewed !== true) {
     failures.push('静态代码复核（第 3 步）未标记完成：未经代码复核的图谱结论只能是 heuristic，不能是 graph_proven')
   }
-  for (const step of ['entry_point_mapping', 'blast_radius', 'static_review', 'horizontal_check', 'baseline_compare', 'risk_and_conflict']) {
+  // 键集合来自 constants.mjs（唯一事实源），不在此处另列一份
+  for (const step of A3_STEP_KEYS) {
     if (!isNonEmptyString(stats[step]) && stats[step] !== true) {
       failures.push(`retrieval.stats.${step} 未记录：七步顺序不可颠倒、不可跳过`)
     }
   }
   // 横向六类检查：防漏，历史事故高发区
   const horizontal = asObject(stats.horizontal)
-  for (const kind of ['db', 'cache', 'mq', 'api', 'permission', 'tenant']) {
+  for (const kind of A3_HORIZONTAL_KINDS) {
     if (horizontal[kind] === undefined) failures.push(`retrieval.stats.horizontal.${kind} 未记录：六类横向检查必须逐项留痕`)
   }
   return { id: 'A3-RETRIEVAL', passed: failures.length === 0, failures, pendingHuman }
+}
+
+/**
+ * A3 维度拆分校验：防止「四个维度并行后，顶层一个 true 掩盖某一维没做」。
+ *
+ * 这是拆分后最关键的一道闸。并行前 A3 是一个主体，七步留痕天然是它自己的；
+ * 拆成 D1–D4 之后，顶层 `static_reviewed: true`、`horizontal.api: 3` 这类聚合值
+ * 只要由整合者「汇总」出来，就能把「D3 根本没跑」洗成通过。所以这里**逐维度复算，
+ * 不信顶层自述**：横向六类计数从 `impacts[].horizontal_kinds` 重算，不读整合者写的数。
+ *
+ * 只做机械可判定的事（存在性、相等、集合包含、计数），不做语义推理：
+ *   1. analysis_mode 合法；single 必须写 single_mode_reason（单实例是显式降级）
+ *   2. 触点 ID 唯一（并行维度各用临时 ID，正式 ID 由整合者分配，撞号即归并出错）
+ *   3. 顶层 evidence_gaps[] 四要素齐全
+ *   4. 每个触点必须显式写 horizontal_kinds（无横向类别写 []），取值合法
+ *   5. 顶层横向计数必须等于从触点重算的计数（不得另行汇总）
+ *   6. dimensions 模式：D1–D4 全部在场、status 合法、无自造维度
+ *   7. produced 维度逐项留痕 required 步骤；degraded 必须写降级原因与缺口四要素
+ *   8. failed 维度硬失败：整类影响未分析，不得按已完成推进
+ *   9. 横向归属唯一：每类只归一个维度，维度不得写别人的类别，维度计数等于重算值
+ *  10. 触点必须标明报出它的维度；横向类触点必须由该类的归属维度报出
+ *  11. 顶层步骤与维度步骤不得互相矛盾（顶层 true 不得掩盖任一维度未做）
+ *  12. D1 无业务知识图谱时不得给高置信业务链路结论，且必须登记 business_graph_gap
+ *  13. cross_checks 必须含 requirement_code_match（拆分后唯一能发现「各说各话」的环节）
+ */
+export function checkA3Dimensions(art) {
+  const imp = art['ART-30']
+  if (!imp) return { id: 'A3-DIM', passed: false, failures: ['ART-30 缺失'] }
+  const failures = []
+  const pendingHuman = []
+  const retrieval = asObject(imp.retrieval)
+  const stats = asObject(retrieval.stats)
+  const topHorizontal = asObject(stats.horizontal)
+  const impacts = asArray(imp.impacts)
+  const dimensionIds = Object.keys(A3_DIMENSIONS)
+
+  /** 横向类别 → 唯一归属维度。 */
+  const ownerOf = new Map()
+  for (const [id, spec] of Object.entries(A3_DIMENSIONS)) {
+    for (const kind of spec.horizontal) ownerOf.set(kind, id)
+  }
+
+  const mode = retrieval.analysis_mode
+  if (!A3_ANALYSIS_MODES.includes(mode)) {
+    failures.push(`retrieval.analysis_mode 缺失或非法（取值 ${A3_ANALYSIS_MODES.join('/')}）：A3 是单实例还是四维度拆分必须显式声明`)
+    return { id: 'A3-DIM', passed: false, failures, pendingHuman }
+  }
+  const isDimensions = mode === 'dimensions'
+
+  // ── 触点 ID 唯一 ──
+  const idCount = new Map()
+  for (const impact of impacts) {
+    if (!isNonEmptyString(impact.id)) {
+      failures.push('impacts[] 存在无 id 的触点')
+      continue
+    }
+    idCount.set(impact.id, (idCount.get(impact.id) ?? 0) + 1)
+  }
+  for (const [id, count] of idCount) {
+    if (count > 1) failures.push(`触点 ID ${id} 出现 ${count} 次：并行维度归并后 ID 必须唯一`)
+  }
+
+  // ── 顶层 evidence_gaps[] 四要素 ──
+  for (const gap of asArray(imp.evidence_gaps)) {
+    const label = gap.gap_id ?? gap.id ?? '(无 gap_id)'
+    for (const field of EVIDENCE_GAP_FIELDS) {
+      if (!isNonEmptyString(gap[field])) failures.push(`evidence_gaps ${label} 缺 ${field}（四要素缺一即无效）`)
+    }
+  }
+
+  // ── 触点字段：horizontal_kinds 必写；dimensions 模式还要标明报出它的维度 ──
+  /** 从触点重算的横向计数（不信整合者写的数）。 */
+  const recomputed = Object.fromEntries(A3_HORIZONTAL_KINDS.map((k) => [k, 0]))
+  for (const impact of impacts) {
+    if (!isNonEmptyString(impact.id)) continue
+    if (!Array.isArray(impact.horizontal_kinds)) {
+      failures.push(`${impact.id} 缺 horizontal_kinds：必须显式写（不属任何横向类别写 []），否则横向计数无法复算`)
+    } else {
+      for (const kind of impact.horizontal_kinds) {
+        if (!A3_HORIZONTAL_KINDS.includes(kind)) {
+          failures.push(`${impact.id}.horizontal_kinds 含非法类别 ${JSON.stringify(kind)}（取值 ${A3_HORIZONTAL_KINDS.join('/')}）`)
+          continue
+        }
+        recomputed[kind] += 1
+      }
+    }
+    if (!isDimensions) continue
+
+    const dims = asArray(impact.dimensions)
+    if (dims.length === 0) {
+      failures.push(`${impact.id} 缺 dimensions：每个触点必须标明由哪个维度报出，否则漏报无法归因`)
+      continue
+    }
+    for (const d of dims) {
+      if (!A3_DIMENSIONS[d]) failures.push(`${impact.id}.dimensions 含非法维度 ${JSON.stringify(d)}（取值 ${dimensionIds.join('/')}）`)
+    }
+    // 横向类触点必须由该类的归属维度报出：防止 D2 顺手报了 db 触点而 D3 的横向留痕仍是 0
+    for (const kind of asArray(impact.horizontal_kinds)) {
+      const owner = ownerOf.get(kind)
+      if (owner && !dims.includes(owner)) {
+        failures.push(`${impact.id} 标了 horizontal_kinds 含 ${kind}，但 dimensions 不含其归属维度 ${owner}：横向六类归属唯一`)
+      }
+    }
+  }
+
+  // ── 顶层横向计数必须等于重算值 ──
+  for (const kind of A3_HORIZONTAL_KINDS) {
+    if (topHorizontal[kind] === undefined) continue // 缺项由 A3-RETRIEVAL 报，这里不重复
+    if (topHorizontal[kind] !== recomputed[kind]) {
+      failures.push(
+        `retrieval.stats.horizontal.${kind}=${JSON.stringify(topHorizontal[kind])}，但从触点重算为 ${recomputed[kind]}：顶层计数必须是触点的投影，不得另行汇总`,
+      )
+    }
+  }
+
+  if (!isDimensions) {
+    if (!isNonEmptyString(retrieval.single_mode_reason)) {
+      failures.push('retrieval.analysis_mode=single 必须写 single_mode_reason：为什么本次不拆四维度（默认应拆，单实例是显式降级）')
+    } else {
+      pendingHuman.push(`A3 以单实例模式跑完（理由：${retrieval.single_mode_reason}）：G2 需确认四维度盲区是否可接受`)
+    }
+    return { id: 'A3-DIM', passed: failures.length === 0, failures, pendingHuman, evidence: { mode, impacts: impacts.length } }
+  }
+
+  // ── dimensions 模式 ──
+  const dims = asObject(retrieval.dimensions)
+
+  for (const key of Object.keys(dims)) {
+    if (!A3_DIMENSIONS[key]) failures.push(`retrieval.dimensions 含未登记的维度 ${JSON.stringify(key)}：维度集合以 constants.mjs 的 A3_DIMENSIONS 为准`)
+  }
+
+  for (const id of dimensionIds) {
+    const spec = A3_DIMENSIONS[id]
+    const dim = asObject(dims[id])
+    if (Object.keys(dim).length === 0) {
+      failures.push(`retrieval.dimensions.${id}（${spec.name}）缺失：四维度缺一即整类影响未分析`)
+      continue
+    }
+    if (!A3_DIMENSION_STATUS.includes(dim.status)) {
+      failures.push(`retrieval.dimensions.${id}.status 缺失或非法（取值 ${A3_DIMENSION_STATUS.join('/')}）`)
+      continue
+    }
+    const steps = asObject(dim.steps)
+    const horizontal = asObject(dim.horizontal)
+
+    if (dim.status === 'failed') {
+      const gap = asObject(dim.evidence_gap)
+      const missing = EVIDENCE_GAP_FIELDS.filter((f) => !isNonEmptyString(gap[f]))
+      if (missing.length > 0) failures.push(`维度 ${id}（${spec.name}）status=failed 但 evidence_gap 缺 ${missing.join(' / ')}：未产出必须留痕`)
+      failures.push(`维度 ${id}（${spec.name}）status=failed：${spec.name}整类影响未分析，不得按已完成推进`)
+      continue
+    }
+
+    // produced 与 degraded 都必须逐项留痕：degraded 是「能力降级但仍产出」，不是「没做」
+    for (const step of spec.required) {
+      if (steps[step] !== true) {
+        failures.push(`维度 ${id}（${spec.name}）status=${dim.status} 但 ${step} 未标记完成：${spec.required.join('/')} 属该维度的必做步骤`)
+      }
+    }
+
+    if (dim.status === 'degraded') {
+      if (!isNonEmptyString(dim.degraded_reason)) {
+        failures.push(`维度 ${id}（${spec.name}）status=degraded 必须写 degraded_reason：什么能力不可用、影响了哪些结论`)
+      }
+      const gap = asObject(dim.evidence_gap)
+      const missing = EVIDENCE_GAP_FIELDS.filter((f) => !isNonEmptyString(gap[f]))
+      if (missing.length > 0) {
+        failures.push(`维度 ${id}（${spec.name}）status=degraded 但 evidence_gap 缺 ${missing.join(' / ')}：降级必须留痕，不得当作已完成`)
+      }
+      pendingHuman.push(`维度 ${id}（${spec.name}）降级：${dim.degraded_reason ?? '未写原因'}（G2 需确认降级可接受）`)
+    }
+
+    // 横向归属：独占类别必须有值、必须等于重算值、不得写别人的类别
+    for (const kind of spec.horizontal) {
+      if (horizontal[kind] === undefined) {
+        failures.push(`retrieval.dimensions.${id}.horizontal.${kind} 未记录：${spec.name}独占该类，必须显式留痕（0 也要写）`)
+      } else if (horizontal[kind] !== recomputed[kind]) {
+        failures.push(
+          `retrieval.dimensions.${id}.horizontal.${kind}=${JSON.stringify(horizontal[kind])}，但从触点重算为 ${recomputed[kind]}：维度计数必须是触点的投影`,
+        )
+      }
+    }
+    const foreign = Object.keys(horizontal).filter((k) => !spec.horizontal.includes(k))
+    if (foreign.length > 0) {
+      failures.push(`retrieval.dimensions.${id}.horizontal 含非本维度归属的类别 ${foreign.join(', ')}：横向六类归属唯一，重复计数会让顶层失真`)
+    }
+  }
+
+  // ── 顶层步骤与维度步骤不得互相矛盾 ──
+  for (const step of A3_STEP_KEYS) {
+    const owners = dimensionIds.filter((id) => A3_DIMENSIONS[id].required.includes(step))
+    if (owners.length === 0) continue // risk_and_conflict 归整合者，不属任何维度
+    const present = owners.filter((id) => Object.keys(asObject(dims[id])).length > 0)
+    if (present.length === 0) continue // 维度缺失已报
+    const allDone = present.every((id) => asObject(asObject(dims[id]).steps)[step] === true)
+    const topDone = stats[step] === true
+    if (topDone && !allDone) {
+      const laggards = present.filter((id) => asObject(asObject(dims[id]).steps)[step] !== true)
+      failures.push(`顶层 retrieval.stats.${step}=true，但维度 ${laggards.join('/')} 未完成该步骤：顶层值不得掩盖单维度未做`)
+    }
+    if (!topDone && allDone) {
+      failures.push(`维度 ${present.join('/')} 均已完成 ${step}，但顶层 retrieval.stats.${step} 不为 true：顶层留痕未反映维度结论`)
+    }
+  }
+  if (retrieval.static_reviewed === true) {
+    for (const id of dimensionIds) {
+      if (!A3_DIMENSIONS[id].required.includes('static_review')) continue
+      const dim = asObject(dims[id])
+      if (Object.keys(dim).length === 0) continue
+      if (asObject(dim.steps).static_review !== true) {
+        failures.push(`顶层 retrieval.static_reviewed=true，但维度 ${id}（${A3_DIMENSIONS[id].name}）的 static_review 不为 true：第 3 步不可跳过，不得被顶层掩盖`)
+      }
+    }
+  }
+
+  // ── D1 业务知识源：无业务图谱时不得给高置信业务链路结论 ──
+  const d1 = asObject(dims.D1)
+  const source = d1.knowledge_source
+  if (!A3_BUSINESS_KNOWLEDGE_SOURCES.includes(source)) {
+    failures.push(
+      `retrieval.dimensions.D1.knowledge_source 缺失或非法（取值 ${A3_BUSINESS_KNOWLEDGE_SOURCES.join('/')}）：业务影响分析的知识来源必须显式声明`,
+    )
+  } else if (source !== 'business_graph') {
+    if (d1.business_chain_confidence === 'high') {
+      failures.push(
+        `D1.knowledge_source=${source}（无业务知识图谱）却 business_chain_confidence=high：业务链路与历史行为不能只靠代码检索反推，必须降级或补业务源`,
+      )
+    }
+    if (!asArray(imp.cross_checks).some((c) => c.type === 'business_graph_gap')) {
+      failures.push(`D1.knowledge_source=${source}：必须在 cross_checks 登记一条 business_graph_gap，说明哪些业务链路结论因此降级`)
+    }
+  }
+
+  // ── 整合者交叉校验 ──
+  const crossChecks = asArray(imp.cross_checks)
+  if (!crossChecks.some((c) => c.type === 'requirement_code_match')) {
+    failures.push('cross_checks 缺 requirement_code_match：整合者必须逐条核对需求依据与代码证据是否匹配')
+  }
+  for (const [i, c] of crossChecks.entries()) {
+    if (!A3_CROSS_CHECK_TYPES.includes(c.type)) {
+      failures.push(`cross_checks[${i}].type=${JSON.stringify(c.type)} 非法（取值 ${A3_CROSS_CHECK_TYPES.join('/')}）`)
+    }
+    if (!isNonEmptyString(c.finding)) failures.push(`cross_checks[${i}] 缺 finding：交叉校验必须写结论，不得只登记类型`)
+  }
+
+  const produced = dimensionIds.filter((id) => asObject(dims[id]).status === 'produced')
+  return {
+    id: 'A3-DIM',
+    passed: failures.length === 0,
+    failures,
+    pendingHuman,
+    evidence: { mode, produced: produced.length, impacts: impacts.length },
+  }
 }
 
 /** 冲突登记。 */
@@ -989,7 +1250,7 @@ export function checkC12(art, { runMode = 'draft', baselineValid = true } = {}) 
     ids.add(baselineId)
   }
   if (ids.size > 1) failures.push(`产物 baseline_id 不一致：${[...ids].join(' / ')}`)
-  if (runMode === 'final' && !baselineValid) failures.push('run_mode=final 但基线无效（知识层/工作树/图谱落后）：不得推进')
+  if (runMode === 'final' && !baselineValid) failures.push('run_mode=final 但基线无效（知识层/工作树/图谱与 base_commit 不一致）：不得推进')
   return result('C12', { passed: failures.length === 0, failures, vacuous: ids.size === 0 })
 }
 
@@ -1185,7 +1446,7 @@ export const CHECK_IMPL = {
  */
 export const STAGE_SELF_CHECKS = {
   A2: [checkBaselineBehaviorSeparated],
-  A3: [checkA3Evidence, checkA3Retrieval, checkA3Conflicts],
+  A3: [checkA3Evidence, checkA3Retrieval, checkA3Dimensions, checkA3Conflicts],
   A4: [checkA4Scope],
   A5: [checkA5Independence],
 }

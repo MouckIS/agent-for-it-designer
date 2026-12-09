@@ -13,7 +13,7 @@
 /plugin marketplace add <owner>/agent-for-it-designer
 /plugin install cac-awf --marketplace <owner>/agent-for-it-designer
 
-# 1. 启动（基线六项必须由人提供，run_mode 无默认值）
+# 1. 启动（base_commit 由人定，只有 master 最新节点可默认；run_mode 无默认值）
 /cac-awf:start US-2026-001 --run-mode final --tier T1 --worktree /abs/path/wt
 
 # 2. 推进
@@ -70,7 +70,7 @@
 ├── agents/
 │   ├── a1-requirement-collector.md
 │   ├── a2-requirement-analyst.md
-│   ├── a3-impact-analyst.md
+│   ├── a3-impact-analyst.md    # 定义五个平级角色：D1 业务 / D2 代码 / D3 数据与接口 / D4 非功能 / 整合者
 │   ├── a4-technical-designer.md
 │   └── a5-design-reviewer.md
 ├── skills/
@@ -102,7 +102,7 @@
 
 ```text
 WF1：Preflight → A1 取 → A2 清 → A0 组织澄清/G1 → 冻结需求基线
-WF2：A3 查 → G2 → A4 设 → A5 评 → G3 → A0 交付
+WF2：A3 查（D1 屏障 → D2/D3/D4 并行 → 整合）→ G2 → A4 设 → A5 评 → G3 → A0 交付
 ```
 
 **只有 WF1、WF2 两个业务 Workflow**。不由模型临时生成流程；专业步骤变化只调整对应 Subagent 的任务模板。
@@ -129,7 +129,7 @@ WF2：A3 查 → G2 → A4 设 → A5 评 → G3 → A0 交付
 ## 5. 硬性规则
 
 1. **人工门禁不可自动通过**：G1/G2/G3 必须拿到人明确决定才写审批记录；审批人必须是**真实姓名**（不填角色名、不填 Agent 名）。
-2. **基线由人工提供**：`repository`（含 `base_commit`）、`knowledge_graph`、`platform_context`（L0/L1）、`documentation`、`skills`、`runtime_channels` 六项由人给出。A0 只校验、登记、判定失效，**不取当前 HEAD、不切换图谱版本**。
+2. **基线只有一个锚点 `base_commit`**：人定 `base_commit`，`knowledge_graph`、`platform_context`（L0/L1）、`documentation`、`skills`、`runtime_channels` 都是这个 commit 的内容投影，由 A0 从工作树推导。A0 只校验、登记、判定失效，**不替人写内容、不即席探测运行时通道**。仅「在 `master` 且 HEAD 是其最新节点」可默认 `base_commit`，其他分支必须问人。
 3. **每个 US 一棵工作树**：分支 `awf/<US-ID>`，`head_commit` 必须等于 `base_commit`（C12）；产物写回本仓库 `docs/awf/<US-ID>/`，**工作树内代码只读**。
 4. **原始需求快照只读**：`01-source/raw.md` 与 `assets/` 不得改写；内容块不得静默丢弃，剔除必须有理由（C13）。
 5. **不写业务代码**：只产出文档与结构化产物；数据库永远只读；IDE 写操作类工具一律不授予。
@@ -137,9 +137,10 @@ WF2：A3 查 → G2 → A4 设 → A5 评 → G3 → A0 交付
 7. **运行时事实不靠猜**：动态配置/条件装配/反射/MQ 拓扑按通道取证；通道未登记即不可用；不可用写 `needs_runtime_confirm`。
 8. **不扩大需求**：发现遗漏只能提问题，不能把推断写成已确认需求（C02）。
 9. **职责分离**：A1 不解释需求，A2 不评代码，A3 不给方案，A4 不扩范围且**不自算覆盖矩阵**，A5 不改设计。
-10. **检查项逐条留痕**：适用项必须给 `pass`/`fail`/`not_applicable`，后者需理由（C15）。
-11. **版本不覆盖**：每次产出或人工修改都递增版本；旧版本靠 git 与历史记录保留。
-12. **`draft` 产物不得交付**：`COMPLETED_AUTO` 不是交付态。
+10. **A3 按维度拆分时，协调者是 Workflow**：子代理不能再派发，所以 D1–D4 与整合者是五个平级实例，由 WF2 分波次派发；D1 是屏障（规则→入口映射先完成），整合者不替维度声明完成，横向六类归属唯一。
+11. **检查项逐条留痕**：适用项必须给 `pass`/`fail`/`not_applicable`，后者需理由（C15）。
+12. **版本不覆盖**：每次产出或人工修改都递增版本；旧版本靠 git 与历史记录保留。
+13. **`draft` 产物不得交付**：`COMPLETED_AUTO` 不是交付态。
 
 ---
 
@@ -201,7 +202,7 @@ node .cac/test/workflow.test.mjs   # 编排约束静态断言
 
 | 层 | 位置 | 缺失后果 |
 | --- | --- | --- |
-| L0 平台架构 | `AGENTS.md` 第 1 章 | 工作流停在 `CREATED`，不得开始 A1（C12） |
+| L0 平台架构 | `AGENTS.md` 第 1 章 | 文件不存在则停在 `CREATED`，不得开始 A1（C12）；**内容未填完不拦** |
 | L1 子产品边界 | `AGENTS.md` 第 2 章 | 同上 |
 | L2 模块知识 | `docs/knowledge/modules/<module>.md` | 按 `applicable_modules` 命中才读；缺失记 `evidence_gap` |
 | 术语表 | `docs/knowledge/etp/glossary.md` | 规则里出现的业务名词必须有定义，否则只能提 OQ，**不得自造口径** |

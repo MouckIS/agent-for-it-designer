@@ -91,7 +91,7 @@ docs/awf/
 
 | 前缀 | 含义 | 产生者 |
 | --- | --- | --- |
-| `US-YYYY-NNN` | 需求 | 输入 |
+| `USYYYYMMXXXXXX` | 需求 | 输入 |
 | `BATCH-NNN` / `CONFLICT-NNN` | US 批次 / 批次内冲突 | A0 |
 | `BASE-NNN` / `WT-NNN` / `WF-NNN` | 分析基线 / 工作树 / 工作流实例（`workflow-manifest.yaml` 的 `id`） | 人工提供，A0 登记（`WF` 由 A0 生成） |
 | `SRC-NNN` / `BLK-NNN` / `ASSET-NNN` / `GAP-NNN` | 来源 / 内容块 / 附件 / 获取缺口 | A1 |

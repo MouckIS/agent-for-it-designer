@@ -198,8 +198,6 @@ export const LIMITS = {
 export const ARTIFACTS = {
   'ART-00': { name: '工作流清单', stage: 'A0', dir: '00-workflow', file: 'workflow-manifest.yaml', kind: 'yaml', producer: 'A0' },
   'ART-01': { name: '分析基线', stage: 'A0', dir: '00-workflow', file: 'analysis-baseline.yaml', kind: 'yaml', producer: 'human' },
-  'ART-02': { name: '产物清单', stage: 'A0', dir: '00-workflow', file: 'artifact-manifest.yaml', kind: 'yaml', producer: 'adapter' },
-  'ART-03': { name: '工作流报告', stage: 'A0', dir: '00-workflow', file: 'workflow-report.md', kind: 'md', producer: 'A0' },
   'ART-04': { name: '批次清单', stage: 'A0', dir: '00-workflow', file: 'portfolio.yaml', kind: 'yaml', producer: 'human' },
   'ART-10': { name: '需求快照包', stage: 'A1', dir: '01-source', file: 'source-package.yaml', kind: 'yaml', producer: 'A1' },
   'ART-11': { name: '后端范围', stage: 'A1', dir: '01-source', file: 'backend-scope.md', kind: 'md', producer: 'A1' },
@@ -406,14 +404,101 @@ export const A3_SEVEN_STEPS = [
   '风险分级（RSK）+ 冲突检测',
 ]
 
+/**
+ * 七步在 `retrieval.stats` 里的留痕键（唯一一份，checks.mjs 与各维度共用）。
+ * 第 4 步「运行时证据」是可选的，不设留痕键：有证据写 evidence，没有写 needs_runtime_confirm。
+ */
+export const A3_STEP_KEYS = [
+  'entry_point_mapping',
+  'blast_radius',
+  'static_review',
+  'horizontal_check',
+  'baseline_compare',
+  'risk_and_conflict',
+]
+
+/**
+ * 横向六类（唯一一份）。历史事故高发区，「没查」与「查了没有」是不同的事实，必须逐项留痕。
+ * 归属见 A3_DIMENSIONS[].horizontal —— 每一类只归一个维度，避免并行后重复计数。
+ */
+export const A3_HORIZONTAL_KINDS = ['db', 'cache', 'mq', 'api', 'permission', 'tenant']
+
+/** A3 的分析模式：single = 单实例走完七步（仅 T0）；dimensions = 四维度拆分 + 整合。 */
+export const A3_ANALYSIS_MODES = ['single', 'dimensions']
+
+/**
+ * A3 四维度（唯一一份定义）。
+ *
+ * 为什么拆维度而不是按模块分片：按模块分片解决的是「广度」（同一类判断多做几份），
+ * 按维度拆分解决的是「深度与盲区」（四类判断各由专职角色负责，谁漏了会留痕）。
+ * 两者正交，本实现选维度。
+ *
+ * required   —— 该维度必须标记完成的步骤（缺一即 FAIL）
+ * horizontal —— 该维度独占的横向类别（其它维度不得再写，避免顶层计数失真）
+ *
+ * 步骤归属的屏障关系（不可并行）：
+ *   D1 必须先完成 entry_point_mapping，D2/D3/D4 才能开始 —— 否则就是「从代码找需求」，
+ *   正是七步第 1 步禁止的方向。
+ *   第 7 步（risk_and_conflict）不属于任何维度，由整合者最后算，因为它依赖前四维度的全部结果。
+ */
+export const A3_DIMENSIONS = {
+  D1: {
+    role: 'business',
+    name: '业务影响',
+    required: ['entry_point_mapping', 'static_review', 'baseline_compare'],
+    horizontal: [],
+  },
+  D2: {
+    role: 'code',
+    name: '代码影响',
+    required: ['blast_radius', 'static_review'],
+    horizontal: [],
+  },
+  D3: {
+    role: 'data_contract',
+    name: '数据与接口影响',
+    required: ['static_review', 'horizontal_check'],
+    horizontal: ['db', 'cache', 'mq', 'api'],
+  },
+  D4: {
+    role: 'non_functional',
+    name: '非功能及运行影响',
+    required: ['static_review', 'baseline_compare', 'horizontal_check'],
+    horizontal: ['permission', 'tenant'],
+  },
+}
+
+/** 维度状态。failed 不得当作已完成（缺一整类影响）。 */
+export const A3_DIMENSION_STATUS = ['produced', 'degraded', 'failed']
+
+/**
+ * D1 业务影响分析的知识来源（唯一一份）。
+ *
+ * `business_graph` 之外的取值都意味着「没有权威业务链路源」：
+ *   l0_l1               —— 只有 AGENTS.md 第 1/2 章（当前多为「待补」）
+ *   code_entry_mapping  —— 只有代码入口图谱（AGENTS.md 第 4 章：图谱尚未实现）
+ *   unavailable         —— 三者都没有
+ * 非 `business_graph` 时不得给出高置信业务链路结论，且必须登记 business_graph_gap。
+ */
+export const A3_BUSINESS_KNOWLEDGE_SOURCES = ['business_graph', 'l0_l1', 'code_entry_mapping', 'unavailable']
+
+/** 整合者必须做的交叉校验类型。 */
+export const A3_CROSS_CHECK_TYPES = [
+  'requirement_code_match', // 需求依据与代码证据是否匹配（必做，缺失即 FAIL）
+  'duplicate_impact', // 多个维度报出同一触点
+  'evidence_conflict', // 两个维度对同一位置的结论相反
+  'dimension_gap', // 某条规则没有任何维度认领
+  'business_graph_gap', // 业务图谱不可用导致业务链路结论降级
+]
+
 /** 三类冲突。 */
 export const CONFLICT_TYPES = ['in_flight', 'cross_us', 'contract']
 
-/** 阻断类型（写进 ART-03.blocked_reasons[].type）。 */
+/** 阻断类型（写进 ART-00.blocked_reasons[].type）。 */
 export const BLOCKED_TYPES = ['human_decision', 'missing_input', 'dependency', 'limit_exceeded', 'baseline_invalid']
 
 /** BLOCKED 必须产出的三样东西。 */
-export const BLOCKED_OUTPUTS = ['阻断卡（ART-03.blocked_reasons[]）', '05-review/DISPUTE.md（仅轮次用尽时）', '用户可见的一句话摘要（cac-status 首行）']
+export const BLOCKED_OUTPUTS = ['阻断卡（ART-00.blocked_reasons[]）', '05-review/DISPUTE.md（仅轮次用尽时）', '用户可见的一句话摘要（cac-status 首行）']
 
 /** 12 个成功度量（阈值仅供报告，不反向驱动产物）。 */
 export const METRICS = {

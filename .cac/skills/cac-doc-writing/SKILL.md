@@ -99,4 +99,4 @@ artifact:
 | A4 | `references/design-template.md` | ART-40 / ART-41 / ART-42 / ART-44 |
 | A5 | `references/review-template.md` | ART-50 / ART-51 / ART-52 |
 
-模板缺失时用内建最小骨架，并在 `workflow-report.md` 记 `template_missing`。
+模板缺失时用内建最小骨架，并在产物的 `gaps[]` 记 `template_missing`。

@@ -22,7 +22,7 @@ claude --plugin-dir /path/to/agent-for-it-designer/.cac
 ## 2. 快速开始
 
 ```text
-# 1. 启动（基线六项必须由人提供；run_mode 没有默认值）
+# 1. 启动（base_commit 由人定，只有 master 最新节点可默认；run_mode 无默认值）
 /cac-awf:start US-2026-001 --run-mode final --tier T1 --worktree /abs/path/wt
 
 # 2. 推进（按状态自动决定启动 WF1 还是 WF2）

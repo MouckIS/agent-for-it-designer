@@ -59,7 +59,7 @@ git diff <base_commit>..HEAD -- docs/awf/<US-ID>/
 
 1. **适配器算受影响范围**：基于 diff、文件 hash 与版本引用，**不做业务语义猜测**。
 2. **专业 Subagent 生成新 bundle**：旧版本留 git（不覆盖）；只校验登记不伪增专业版本。
-3. **下游 bundle 置 `STALE`**：并在 `ART-02` 记录。
+3. **下游 bundle 置 `STALE`**：并在 `ART-00.stale[]` 记录。
 4. **A0 追加 `ART-00.stale[]`**：`{stage, ref, reason, at, run_id}`。
 5. **`*_text` 类型只重渲染**：更新 `render_revision` 并写 `human_edits[]`；**语义变化必须重派对应专业 Subagent**。
 6. **A0 重置受影响门禁**：按 §3 表；**Workflow 不自行清除审批**。

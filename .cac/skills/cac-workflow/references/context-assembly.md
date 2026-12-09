@@ -9,7 +9,7 @@
 | 1 | Agent 名、角色与任务 ID | 如 `a3-impact-analyst / A3 / task-03`；多个实例须有唯一任务 ID |
 | 2 | 必读文件**绝对路径** | 含 skill 与 reference，不许写「见上文」 |
 | 3 | 输入产物路径与版本 | 如 `02-requirement/requirement-package.yaml(A2-001:v2)` |
-| 4 | 基线、工作树与 `graph.lag_policy` | repo / graph / docs / skills / worktree，均来自人工登记基线 |
+| 4 | 基线、工作树与知识层 | repo / graph / docs / skills / worktree，均由 `base_commit` 推导 |
 | 5 | 知识层与运行时通道 | L0/L1/L2 路径及 hash，R1–R4 的可用性和登记入口 |
 | 6 | 本任务输出目录与写范围 | 只许写授权文件；并行实例写范围必须不相交 |
 | 7 | 适用检查项清单 | A3–A5 必给；语义检查与机械检查分别标明 |
@@ -39,7 +39,7 @@
 ## 4. 基线、工作树与知识层
 - 代码工作树（只读）：{worktree}
 - L0：<REPO_ROOT>/AGENTS.md 第 1 章；L1：第 2 章；L2 按 applicable_modules 命中
-- 运行时通道以基线 runtime_channels 为准；未登记即不可用
+- 运行时通道以基线 runtime_channels 为准：R1 默认 on，R2–R4 未登记即不可用
 
 ## 5. 本任务输出目录与写范围（越界即判校验失败）
 - docs/awf/{US-ID}/03-impact/impact-package.yaml
@@ -77,7 +77,7 @@ run_mode={runMode}，change_tier={tier}，产物 status={artifactStatus}
 | --- | --- | --- |
 | A1 | US 编号、`cac-requirement-fetch`、基线 ART-01、L0/L1、已有 `01-source/` | **代码、历史设计文档**（不得把代码现状当需求） |
 | A2 | `ART-10`、`ART-11`、`ART-01`、适用 `ACTIVE` 规范（≤5 份）、≤20 个能力节点 | **大范围源码**、A3 及之后的产物 |
-| A3 | `ART-20`、`ART-22`、`ART-01`、图谱、仓库代码、运行时能力、`ART-04` | **A4 及之后的产物**（防「按设计找影响」的确认偏差） |
+| A3 | `ART-20`、`ART-22`、`ART-01`、图谱、仓库代码、运行时能力、`ART-04`；D2/D3/D4 另读 `03-impact/shards/D1.yaml` | **A4 及之后的产物**（防「按设计找影响」的确认偏差）；**同一波次的兄弟分片** |
 | A4 | `ART-20/21/22`、`ART-30/31/32`、框架封装知识、项目检查项技能 | **A5 的评审报告**（本轮内） |
 | A5 | 全部正式产物 + `ART-01` + `ART-04` | 不得把 A1–A4 的**结论**当证据（只能当「待验证的断言」） |
 
@@ -88,7 +88,7 @@ run_mode={runMode}，change_tier={tier}，产物 status={artifactStatus}
 | 场景 | 分片写哪里 | 归并 |
 | --- | --- | --- |
 | A1 附件超过 30 张 | `01-source/shards/<taskId>.yaml` | A1 汇总实例并入 `source-package.yaml` |
-| A3 按模块分片 | `03-impact/shards/<taskId>.yaml` | A3 汇总实例并入 `impact-package.yaml` |
+| A3 四维度（D1/D2/D3/D4） | `03-impact/shards/D1.yaml` … `D4.yaml` | A3 整合者并入 `impact-package.yaml` |
 | A4 数据/契约专项 | `04-design/shards/<kind>.yaml` | A4 整合实例并入 `technical-design-package.yaml` |
 
 **任何并行分支都不能写同一文件。** 归并由**同角色**实例完成专业去重与冲突消解；Workflow 只做确定性归集（按 ID 收集、排序、查重、查缺失）。
@@ -109,7 +109,7 @@ A0 提供人工输入与启动参数
 | --- | --- | --- |
 | `STAGE_SCHEMA` | 专业任务执行摘要 | **不是**质量通过证明 |
 | `VERIFY_SCHEMA` | 机械校验结果，含 `passed/checks/failures/stateAfterSuggested` | **不是**专业正确性证明，**也不是**审批结论 |
-| `PREFLIGHT_SCHEMA` | 基线、工作树、知识层与通道的检查结果 | 缺失即停止，不猜测补齐 |
+| `PREFLIGHT_SCHEMA` | 基线、工作树与通道的检查结果 | 缺失即停止，不猜测补齐 |
 | `REVISION_SCHEMA` | 返工目标、原问题、失效产物与轮次 | Workflow 据此局部重派，不扩张范围 |
 
 ### STAGE_SCHEMA
@@ -164,6 +164,8 @@ stateAfterSuggested: null    # 适配器不提状态迁移
 schedule(stage, frozen_inputs):
   tasks = fixed_plan(stage, frozen_inputs)       # 固定规则切分，不由 Workflow 做专业推理
   assert 所有任务输入版本一致且写范围两两不交
+  # 有屏障的阶段（如 A3 的 D1）必须按波次推进，不得整体 parallel：
+  #   wave 1 = 屏障维度（规则→入口映射）；wave 2 = 其余维度并行；wave 3 = 整合者
   results = parallel(agent(task) for task in tasks)
   if 存在 null / 超时 / 越界:
       按任务重试一次；仍失败则返回异常停点
@@ -176,7 +178,7 @@ schedule(stage, frozen_inputs):
 
 | 场景 | Workflow 可做 | 必须交给谁 |
 | --- | --- | --- |
-| 多个 A3 分片返回相同触点 | 按 `IMPACT-ID + path:line` 检测重复，生成合并任务 | A3 汇总实例确认专业含义、证据与风险 |
+| 多个 A3 维度返回相同触点 | 按 `path:line` 检测重复，生成合并任务 | A3 整合者确认专业含义、证据取并集、重算风险 |
 | 数据与契约设计结论冲突 | 检测同一字段/文件/契约被多个任务声明，暂停后续 A5 | A4 整合实例消解并写 ADR |
 | 两个 A5 专题结论不同 | 收集结论和证据，**不投票、不取多数** | A5 综合评审；仍无法消解则交人裁决 |
 | A5 `FAIL` | 按 `return_to`、失效清单和轮次重派目标阶段 | 目标 Subagent 修订；A5 独立复审；人处理超限争议 |

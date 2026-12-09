@@ -237,7 +237,7 @@ export function nextStepFor(state) {
 export async function startWorkflow(store, request) {
   const usId = String(request.usId ?? '').trim()
   if (!/^US-\d{4}-\d{3}$/u.test(usId)) {
-    throw new StoreError('EUSID', `US 标识格式应为 US-YYYY-NNN，收到「${usId}」`)
+    throw new StoreError('EUSID', `US 标识格式应为 USYYYYMMXXXXXX，收到「${usId}」`)
   }
   if (await store.isInitialized(usId)) {
     throw new StoreError('EEXISTS', `${usId} 已有 workflow-manifest.yaml：用 /etp-awf-status 查看，不要重复 start`)

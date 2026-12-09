@@ -63,7 +63,7 @@ const BASELINE_ID = 'BASE-001'
 write(join(usRoot, '00-workflow/analysis-baseline.yaml'), {
   baseline_id: BASELINE_ID,
   repository: 'org/etp@8f3a9c2',
-  knowledge_graph: { version: 'g1', lag_commits: 0, lag_policy: 10 },
+  knowledge_graph: { status: 'committed', commit: '8f3a9c2', path: 'docs/', lag_commits: 0 },
   platform_context: 'AGENTS.md#L0,L1',
   documentation: { docs: [{ doc_id: 'SPEC-003', title: '多租户数据隔离规范', version: '2.1', status: 'ACTIVE', applicable_modules: ['refund'], content_hash: 'sha256:spec', path: 'docs/spec/tenant-isolation.md' }] },
   skills: 'v5',
@@ -152,6 +152,8 @@ const art30 = {
       id: 'IMPACT-007',
       rule_refs: ['R-004'],
       acceptance_refs: ['AC-004'],
+      dimensions: ['D2', 'D3'],
+      horizontal_kinds: ['db'],
       target: { module: 'refund', file: 'src/RefundService.java', symbol: 'applyRefund', line: 142 },
       impact_type: 'mandatory',
       evidence: [
@@ -170,6 +172,8 @@ const art30 = {
       id: 'IMPACT-009',
       rule_refs: ['R-004'],
       acceptance_refs: [],
+      dimensions: ['D2', 'D3'],
+      horizontal_kinds: ['api'],
       target: { module: 'refund', file: 'src/CsRefundController.java', symbol: 'csRefund', line: 31 },
       impact_type: 'potential',
       evidence: [{ type: 'static_analysis', reference: 'file:src/CsRefundController.java:31', confidence: 'medium' }],
@@ -181,6 +185,7 @@ const art30 = {
     },
   ],
   retrieval: {
+    analysis_mode: 'dimensions',
     mode: 'semantic',
     static_reviewed: true,
     degraded: [],
@@ -191,9 +196,27 @@ const art30 = {
       horizontal_check: true,
       baseline_compare: true,
       risk_and_conflict: true,
-      horizontal: { db: 1, cache: 0, mq: 1, api: 2, permission: 1, tenant: 1 },
+      // 必须是 impacts[].horizontal_kinds 的投影：db=1（IMPACT-007）、api=1（IMPACT-009）
+      horizontal: { db: 1, cache: 0, mq: 0, api: 1, permission: 0, tenant: 0 },
+    },
+    dimensions: {
+      D1: {
+        status: 'produced',
+        steps: { entry_point_mapping: true, static_review: true, baseline_compare: true },
+        horizontal: {},
+        // 本仓库知识图谱尚未实现（AGENTS.md 第 4 章），只能走代码入口映射
+        knowledge_source: 'code_entry_mapping',
+        business_chain_confidence: 'medium',
+      },
+      D2: { status: 'produced', steps: { blast_radius: true, static_review: true }, horizontal: {} },
+      D3: { status: 'produced', steps: { static_review: true, horizontal_check: true }, horizontal: { db: 1, cache: 0, mq: 0, api: 1 } },
+      D4: { status: 'produced', steps: { static_review: true, baseline_compare: true, horizontal_check: true }, horizontal: { permission: 0, tenant: 0 } },
     },
   },
+  cross_checks: [
+    { type: 'requirement_code_match', finding: 'R-004 的余额校验缺口在 applyRefund:142 有静态证据，需求与代码证据一致' },
+    { type: 'business_graph_gap', finding: '业务知识图谱未建：上下游业务链路与历史行为结论降级为 potential' },
+  ],
   conflicts: [],
   evidence_gaps: [],
   checklist: [{ id: 'S05', result: 'pass', reason: null }],
@@ -416,10 +439,10 @@ test('产物不可读 → 退出码 2（不是「无问题」）', () => {
   assert.ok(r.json.failures.length > 0)
 })
 
-test('final 模式 + 图谱落后超 lag_policy → C12 FAIL', () => {
+test('final 模式 + 图谱 commit 与 base_commit 不一致 → C12 FAIL', () => {
   const p = join(usRoot, '00-workflow/analysis-baseline.yaml')
   const original = readFileSync(p, 'utf8')
-  writeFileSync(p, original.replace('lag_commits: 0', 'lag_commits: 99'), 'utf8')
+  writeFileSync(p, original.replace('commit: 8f3a9c2', 'commit: deadbee'), 'utf8')
   const r = runVerify(['--us', US, '--root', ROOT, '--stage', 'A3', '--run-mode', 'final'])
   const c12 = r.json.checks.find((c) => c.id === 'C12')
   assert.equal(c12.passed, false, 'final 下基线失效必须 FAIL')
@@ -429,10 +452,20 @@ test('final 模式 + 图谱落后超 lag_policy → C12 FAIL', () => {
 test('draft 模式下基线失效不拦 C12', () => {
   const p = join(usRoot, '00-workflow/analysis-baseline.yaml')
   const original = readFileSync(p, 'utf8')
-  writeFileSync(p, original.replace('lag_commits: 0', 'lag_commits: 99'), 'utf8')
+  writeFileSync(p, original.replace('commit: 8f3a9c2', 'commit: deadbee'), 'utf8')
   const r = runVerify(['--us', US, '--root', ROOT, '--stage', 'A3', '--run-mode', 'draft'])
   const c12 = r.json.checks.find((c) => c.id === 'C12')
   assert.equal(c12.passed, true, 'draft 下 C12 不校验基线有效性')
+  writeFileSync(p, original, 'utf8')
+})
+
+test('图谱未建（unavailable）不阻断启动', () => {
+  const p = join(usRoot, '00-workflow/analysis-baseline.yaml')
+  const original = readFileSync(p, 'utf8')
+  writeFileSync(p, original.replace(/knowledge_graph: \{[^}]*\}/, 'knowledge_graph: unavailable'), 'utf8')
+  const r = runVerify(['--us', US, '--root', ROOT, '--stage', 'A3', '--run-mode', 'final'])
+  const c12 = r.json.checks.find((c) => c.id === 'C12')
+  assert.equal(c12.passed, true, 'unavailable 是合法状态，不得判基线无效')
   writeFileSync(p, original, 'utf8')
 })
 

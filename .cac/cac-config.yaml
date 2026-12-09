@@ -21,7 +21,7 @@ version: 1
 #   block-stage        该阶段不可执行，置 BLOCKED
 #   block-artifact     该产物不得产出，置 BLOCKED
 #   evidence-gap       结论降级，记 evidence_gap / needs_runtime_confirm 继续
-#   fallback-skeleton  用内建最小骨架，并在 workflow-report 记 template_missing
+#   fallback-skeleton  用内建最小骨架，并在产物 gaps[] 记 template_missing
 #   check-fail         对应检查项判 fail（C15）
 #   ignore             缺失无影响
 

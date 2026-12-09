@@ -14,7 +14,7 @@ description: 存量 Java/Spring Boot 仓库的检索阶梯与证据规范。三�
 | 级 | 手段 | 用于 | 降级条件 |
 | --- | --- | --- | --- |
 | **L1** | `intellij-index` MCP 语义检索 | 找符号定义、找引用、找实现、找调用链、找继承关系 | 索引不可用（见 §1.2） |
-| **L2** | 公司代码知识图谱 | 跨模块、跨仓库扩散与数据/契约关系 | 图谱不可用或落后超 `lag_policy` |
+| **L2** | 公司代码知识图谱 | 跨模块、跨仓库扩散与数据/契约关系 | 图谱不可用或 commit 与 `base_commit` 不一致 |
 | **L3** | Grep / Glob / Read | 配置文件、MyBatis XML/SQL、注解与字符串常量、既有检索的补充核对 | — |
 
 ### 1.1 为什么必须语义优先
@@ -84,6 +84,78 @@ evidence_gap:
 
 **P2 证据优先**：没有证据不许说「没影响」。反例是「看了下没有别的地方调用」。
 
+## 3.5 A3 的四个维度（归属唯一）
+
+A3 不是单个主体，而是四个平级角色加一个整合者。**维度集合、必做步骤与横向归属的唯一事实源是
+`.cac/lib/constants.mjs` 的 `A3_DIMENSIONS`**；本文只解释口径，改集合改那里。
+
+| 维度 | 角色 | 必做步骤 | 独占横向类别 |
+| --- | --- | --- | --- |
+| D1 | 业务影响 | `entry_point_mapping`、`static_review`、`baseline_compare` | — |
+| D2 | 代码影响 | `blast_radius`、`static_review` | — |
+| D3 | 数据与接口影响 | `static_review`、`horizontal_check` | `db`、`cache`、`mq`、`api` |
+| D4 | 非功能及运行影响 | `static_review`、`baseline_compare`、`horizontal_check` | `permission`、`tenant` |
+| 整合者 | 归并、去重、重算风险、交叉校验 | `risk_and_conflict` | — |
+
+**为什么横向六类要归属唯一**：四维度并行后如果都能写 `db`，同一个 DB 触点会被 D2 和 D3 各报一次，
+顶层计数翻倍，而真正漏查的那一类被掩盖。归属唯一让「谁没查」可判定。
+
+**为什么 D1 是屏障**：七步第 1 步是「从需求找代码，不从代码找需求」。D2/D3/D4 全部并行会让它们
+各自从代码搜索起步，正是这条规则禁止的方向。所以 D2/D3/D4 的输入必须包含 D1 的入口清单。
+
+### 3.6 分维度留痕
+
+顶层 `retrieval` 的 `analysis_mode` 必须显式声明 `single` 或 `dimensions`：
+
+```yaml
+retrieval:
+  analysis_mode: dimensions       # single | dimensions
+  mode: semantic
+  static_reviewed: true
+  degraded: []
+  stats:
+    entry_point_mapping: true
+    blast_radius: true
+    static_review: true
+    horizontal_check: true
+    baseline_compare: true
+    risk_and_conflict: true
+    horizontal: { db: 1, cache: 0, mq: 0, api: 1, permission: 0, tenant: 0 }   # 触点的投影
+  dimensions:
+    D1:
+      status: produced            # produced | degraded | failed
+      steps: { entry_point_mapping: true, static_review: true, baseline_compare: true }
+      horizontal: {}
+      knowledge_source: code_entry_mapping   # business_graph | l0_l1 | code_entry_mapping | unavailable
+      business_chain_confidence: medium
+    D2: { status: produced, steps: { blast_radius: true, static_review: true }, horizontal: {} }
+    D3: { status: produced, steps: { static_review: true, horizontal_check: true }, horizontal: { db: 1, cache: 0, mq: 0, api: 1 } }
+    D4: { status: produced, steps: { static_review: true, baseline_compare: true, horizontal_check: true }, horizontal: { permission: 0, tenant: 0 } }
+```
+
+**四条留痕纪律**（适配器逐条复算，不信顶层自述）：
+
+1. **顶层值不得掩盖维度未做**：顶层 `static_reviewed: true` 或 `stats.static_review: true` 而某一维度没做，判 FAIL。这是拆分后最关键的一道闸。
+2. **横向计数必须是触点的投影**：顶层与维度的 `horizontal.*` 都由 `impacts[].horizontal_kinds` 重算比对，不得另行汇总。
+3. **每个触点必须写** `dimensions`（谁报出的）与 `horizontal_kinds`（不属任何类别写 `[]`）；横向类触点必须由该类的归属维度报出。
+4. **`degraded` / `failed` 必须留痕**：`degraded` 要 `degraded_reason` + `evidence_gap` 四要素；`failed` 直接判 FAIL——整类影响未分析，不得按已完成推进。
+
+### 3.7 D1 的业务知识源
+
+`knowledge_source` 必须声明，取值见上表。**非 `business_graph` 时不得给出 `business_chain_confidence: high`，
+且必须在 `cross_checks` 登记一条 `business_graph_gap`**。
+
+> 当前仓库 `AGENTS.md` 第 4 章写明知识图谱**尚未实现**（计划用 LLM Wiki 建业务图谱与代码入口图谱），
+> L0/L1 多为「待补」。因此今天 `knowledge_source` 只能是 `l0_l1` / `code_entry_mapping` / `unavailable`，
+> 业务链路与历史行为结论只能降级。**不得用代码搜索反推「业务上应该如此」**——那是把代码现状当需求。
+
+### 3.8 整合者的交叉校验
+
+`cross_checks[]` 每条必须写 `finding`（只登记类型不写结论判 FAIL），且**必须含 `requirement_code_match`**：
+逐条核对需求依据与代码证据是否匹配。这是拆分后唯一能发现「四个维度各说各话」的环节。
+
+类型取值：`requirement_code_match`（必做）、`duplicate_impact`、`evidence_conflict`、`dimension_gap`、`business_graph_gap`。
+
 ## 4. A3 分析七步（顺序不可颠倒）
 
 | # | 步骤 | 产出 | 为什么这个顺序 |
@@ -94,7 +166,7 @@ evidence_gap:
 | 4 | 运行时证据（可选） | `runtime_proven` 或 `needs_runtime_confirm` | 静态定不了的才用 |
 | 5 | 横向逐项检查（DB / 缓存 / MQ / API / 权限 / 租户） | 六类补充触点 | 防漏，历史事故高发区 |
 | 6 | 存量行为对比 | `constraints[]` | 改动会不会破坏现有行为 |
-| 7 | 风险分级（RSK 规则）+ 冲突检测 | `risk` / `CONFLICT` | 最后算，依赖前面全部结果 |
+| 7 | 风险分级（RSK 规则）+ 冲突检测 | `risk` / `CONFLICT` | 最后算，依赖前面全部结果；**由整合者做**，维度只给 `risk_rule_hits` |
 
 ### 第 5 步六类必须逐项留痕
 
@@ -178,7 +250,8 @@ retrieval:
 | 能力不可用 | 降级 |
 | --- | --- |
 | 图谱不可用（超时/报错） | 降级纯静态检索，`evidence.type` 降级；登记 `degraded[]` |
-| 图谱落后超 `lag_policy` | `knowledge_graph=false`，C12 FAIL（final 模式） |
+| 图谱未建（`knowledge_graph: unavailable`） | 不用图谱，走 L1/L3；**不阻断启动** |
+| 图谱 commit 与 `base_commit` 不一致 | C12 FAIL（final 模式）：图谱归档在仓库内，必须跟随基线 |
 | 图谱与代码不符 | 代码为准，记 `graph_drift[]` |
 | 运行时证据不可用 | 记 `needs_runtime_confirm` + `evidence_gap` |
 

@@ -48,7 +48,7 @@ export function writeYaml(path, value) {
   writeFileSync(path, dumpYaml(value), 'utf8')
 }
 
-/** 初始 manifest（cac-start 用）。基线六项必须由人给，绝不用当前 HEAD 猜（硬性规则 2）。 */
+/** 初始 manifest（cac-start 用）。base_commit 由人定，其余基线项由它推导（硬性规则 2）。 */
 export function initialManifest({ usId, runMode, changeTier, baselineId }) {
   if (!STATES.includes('CREATED')) throw new StateError('状态集不一致')
   return {
@@ -94,7 +94,7 @@ function notStarted() {
 /**
  * 状态迁移：
  *   - 守卫不满足不得迁移，记 failed_transition
- *   - 每次迁移写 ART-03 的 transitions[]
+ *   - 每次迁移写 ART-00 的 transitions[]
  *   - 人工决定必须同时写 approvals
  */
 export function transition(manifest, { to, reason, operator, runId = null, checks = [], requireApproval = null }) {

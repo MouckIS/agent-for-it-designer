@@ -43,7 +43,7 @@ description: AWF 工作流的状态机、产物协议、C01–C20 规则、门�
 
 | # | 状态 | 归属 | 含义与退出条件 |
 | --- | --- | --- | --- |
-| 1 | `CREATED` | A0 | US 已登记；基线、工作树与 L0/L1 校验通过后到 `BASELINE_CONFIRMED`，失败到 `BLOCKED` |
+| 1 | `CREATED` | A0 | US 已登记；基线与工作树校验通过后到 `BASELINE_CONFIRMED`，失败到 `BLOCKED` |
 | 2 | `BASELINE_CONFIRMED` | WF1 | 基线已登记；启动 A1 后到 `A1_RUNNING` |
 | 3 | `A1_RUNNING` | WF1 | 获取 US 与范围归属；C13/C14 通过到 `A2_RUNNING`，阻断缺口到 `BLOCKED` |
 | 4 | `A2_RUNNING` | WF1 | 澄清与结构化；C01/C02 通过后按模式到 `WAITING_G1` 或 `A3_RUNNING`，范围错误回 `A1_RUNNING` |
@@ -64,7 +64,7 @@ description: AWF 工作流的状态机、产物协议、C01–C20 规则、门�
 ### 状态迁移七条规则
 
 1. **只有 A0 通过操作技能能改全局 `status` 与 `orchestration`**。Workflow 只提交迁移建议，专业 Subagent 只写产物文件。
-2. **每次迁移写 `ART-03` 的 `transitions[]`**：`{at, from, to, run_id, reason, operator, checks[]}`。人工决定必须同时写 `approvals`。
+2. **每次迁移写 `ART-00` 的 `transitions[]`**：`{at, from, to, run_id, reason, operator, checks[]}`。人工决定必须同时写 `approvals`。
 3. **守卫不满足不得迁移**，保持原状态并记 `failed_transition{from,to,reason}`，不允许「先过去再补」。
 4. **迁移请求带 `run_id` 与输入版本**；过期运行返回的结果不得覆盖新运行或人工决定。
 5. **同状态可重复进入**，但只有内容实际变化才递增产物版本。

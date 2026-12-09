@@ -199,21 +199,32 @@ try {
   process.exit(2)
 }
 
-/** 基线有效性（单一定义）：六项齐全 + commit 形态 + 图谱滞后 + 工作树 head==base + baseline_id 一致。 */
+/**
+ * 基线有效性（单一定义）：
+ *   - 六项齐全（repository / knowledge_graph / platform_context / documentation / skills / runtime_channels）
+ *   - repository 含 base_commit
+ *   - 图谱 commit 跟随 base_commit（无独立版本，不存在滞后）
+ *   - 工作树 head == base
+ *   - baseline_id 与 manifest 一致
+ */
 function evaluateBaseline(baseline, manifest) {
   const failures = []
   for (const field of ['repository', 'knowledge_graph', 'platform_context', 'documentation', 'skills', 'runtime_channels']) {
     const value = baseline[field]
-    if (value === undefined || value === null || value === '') failures.push(`基线缺 ${field}（六项必须由人提供）`)
+    if (value === undefined || value === null || value === '') failures.push(`基线缺 ${field}（可由 base_commit 推导，缺失说明登记有漏）`)
   }
   const repo = String(baseline.repository ?? '')
-  if (repo && !/@[0-9a-f]{7,}$/i.test(repo)) failures.push('基线 repository 必须含 base_commit（形如 org/repo@8f3a9c2），不得用当前 HEAD')
+  const baseCommit = /@([0-9a-f]{7,})$/i.exec(repo)?.[1] ?? null
+  if (repo && !baseCommit) failures.push('基线 repository 必须含 base_commit（形如 org/repo@8f3a9c2）：它是唯一锚点')
   const kg = baseline.knowledge_graph
-  if (kg && kg !== 'unavailable') {
+  // 图谱以 LLM Wiki 形式归档在仓库内，随 base_commit 走；unavailable 是合法状态（图谱未建）。
+  if (kg && kg !== 'unavailable' && typeof kg === 'object') {
+    if (baseCommit && isNonEmpty(kg.commit) && !String(kg.commit).startsWith(baseCommit) && !baseCommit.startsWith(String(kg.commit))) {
+      failures.push(`知识图谱 commit=${kg.commit} 与 base_commit=${baseCommit} 不一致：图谱归档在仓库内，必须跟随基线`)
+    }
     const lag = Number(kg.lag_commits ?? 0)
-    const policy = Number(kg.lag_policy ?? 0)
-    if (Number.isFinite(lag) && Number.isFinite(policy) && policy > 0 && lag > policy) {
-      failures.push(`知识图谱落后 ${lag} 个 commit，超过 lag_policy=${policy}：C12 FAIL，需重建`)
+    if (Number.isFinite(lag) && lag !== 0) {
+      failures.push(`知识图谱 lag_commits=${lag}：图谱随 base_commit 走，不存在滞后（应恒为 0）`)
     }
   }
   const wt = baseline.worktree
@@ -225,6 +236,10 @@ function evaluateBaseline(baseline, manifest) {
   }
   evaluateBaseline.failures = failures
   return failures.length === 0
+}
+
+function isNonEmpty(value) {
+  return typeof value === 'string' && value.trim() !== ''
 }
 
 export { evaluateBaseline }

@@ -4,7 +4,9 @@ export const meta = {
   whenToUse: '已有冻结的 A1/A2 需求基线与 G1 结论，需要推进影响分析、技术设计与独立评审时。用法：Workflow({name:"awf-wf2", args:{usId:"US-2026-001", runMode:"final", g1:{status:"APPROVED",approver:"张工"}, worktree:"/abs/wt", maxActions:8}})。',
   phases: [
     { title: '交接校验', detail: '确认需求基线冻结版本与 G1 结论；draft 记未评审标记' },
-    { title: 'A3 影响分析', detail: '七步顺序不可颠倒；第 3 步静态复核不可跳过；可按模块/触点分片并行' },
+    { title: 'A3 D1 业务影响', detail: '屏障：规则→入口映射必须先完成，D2/D3/D4 不得从代码反推入口' },
+    { title: 'A3 D2/D3/D4 并行', detail: '代码 / 数据与接口 / 非功能三维度并行，各自做静态复核；横向六类归属唯一' },
+    { title: 'A3 整合', detail: '归并四份分片、去重、分配正式触点 ID、重算风险、交叉校验、写 ART-30/31/32' },
     { title: 'A3 机械校验', detail: 'C03 + 证据模型 + 检索留痕 + 冲突登记' },
     { title: 'A4 技术设计', detail: '设计、ADR、数据/契约专项、迁移兼容回滚；不自行计算 ART-43' },
     { title: 'A4 机械校验', detail: 'C05/C06/C07/C11/C15/C17/C18/C19/C20 + 覆盖矩阵机械生成' },
@@ -64,6 +66,9 @@ const STAGE_SCHEMA = {
   properties: {
     taskId: { type: 'string' },
     stage: { enum: ['A3', 'A4', 'A5'] },
+    dimension: { type: 'string' },
+    dimensionStatus: { type: 'string' },
+    analysisMode: { type: 'string' },
     bundleId: { type: 'string' },
     version: { type: 'integer' },
     status: { type: 'string' },
@@ -154,7 +159,7 @@ function assemblePrompt(spec) {
     `- 代码工作树（只读）：${WORKTREE ?? '见基线 worktree.path'}`,
     '- 不得改业务代码；不得在工作树内写入任何文件',
     '- L0：<REPO_ROOT>/AGENTS.md 第 1 章；L1：第 2 章；L2 按 applicable_modules 命中',
-    '- 运行时通道以基线 runtime_channels 为准；未登记即不可用，写 needs_runtime_confirm + evidence_gap',
+    '- 运行时通道以基线 runtime_channels 为准：R1 默认 on，R2–R4 未登记即不可用，写 needs_runtime_confirm + evidence_gap',
     '',
     '## 5. 本任务输出目录与写范围（越界即判校验失败）',
     ...writeScope.map((w) => `- ${US_ROOT}/${w}`),
@@ -218,106 +223,297 @@ async function runAdapter(spec) {
 // ── 4. 阶段派发 ──────────────────────────────────────────────────────────────
 
 /**
- * A3：可按模块/触点分片并行。分片输入版本必须一致、写范围两两不相交。
- * Workflow 只按 ID 归集与查重，专业去重与冲突消解交给 A3 汇总实例。
+ * A3：四维度拆分 + 整合（协调者是本 Workflow，不是任何子代理）。
+ *
+ * 子代理不能再派发，所以「A3 内部拆 Subagent」只能在这里实现。波次不可合并：
+ *   wave 1  D1 业务影响（屏障：规则→入口映射必须先完成）
+ *   wave 2  D2 / D3 / D4 并行（读 D1 的入口清单，不得各自从代码反推入口）
+ *   wave 3  整合者（归并、去重、分配正式触点 ID、重算风险、交叉校验）
+ *
+ * 维度集合、必做步骤与横向归属的权威定义在 `.cac/lib/constants.mjs` 的 `A3_DIMENSIONS`。
+ * 本脚本没有文件系统、不能 import，因此这里只登记派发所需的 ID 与分片路径，
+ * 其余一律由 prompt 指向技能与 constants；两者的一致性由 `.cac/test/workflow.test.mjs` 静态比对。
  */
-async function dispatchA3({ modules, revision }) {
-  const shards = Array.isArray(modules) && modules.length > 1 ? modules : [null]
-  const tasks = shards.map((m, i) => ({
-    taskId: `wf2-a3-${String(i + 1).padStart(3, '0')}`,
-    module: m,
-    scope: shards.length === 1
-      ? ['03-impact/impact-package.yaml', '03-impact/impact-analysis.md', '03-impact/evidence-manifest.yaml']
-      : [`03-impact/shards/${`wf2-a3-${String(i + 1).padStart(3, '0')}`}.yaml`],
-  }))
+const A3_DIMENSION_DISPATCH = [
+  {
+    id: 'D1',
+    name: '业务影响',
+    shard: '03-impact/shards/D1.yaml',
+    wave: 1,
+    focus: [
+      '重点不是读代码，而是理解真实业务链路：',
+      '- 哪些页面、功能入口涉及本次修改？',
+      '- 一个完整业务操作涉及哪些接口？',
+      '- 哪些上下游业务流程会受影响？',
+      '- 是否涉及跨角色、跨组织、跨租户操作？',
+      '- 哪些历史业务行为需要保持？',
+      '',
+      '你必须声明 knowledge_source（business_graph / l0_l1 / code_entry_mapping / unavailable）。',
+      '**无业务知识图谱时不得给出 business_chain_confidence: high**——业务链路与历史行为不能只靠代码检索反推。',
+      '你还要产出 entry_points[]（kind: rest|dubbo|job|mq|ui_action），供 D2/D3/D4 起步；',
+      '每条入口必须静态复核存在（第 3 步），不得只凭图谱边。',
+    ],
+  },
+  {
+    id: 'D2',
+    name: '代码影响',
+    shard: '03-impact/shards/D2.yaml',
+    wave: 2,
+    focus: [
+      '优先用代码知识图谱与检索技能查：',
+      '- 目标方法的直接和间接调用者',
+      '- 接口实现关系',
+      '- 父类、子类及动态分派',
+      '- 跨模块依赖',
+      '- Spring Bean 注入和事件监听关系',
+      '- 定时任务、反射、注解扫描等间接调用',
+      '- 可能受到影响的测试代码',
+      '',
+      '**图谱查询结果必须结合源代码做证据核验**——图谱边存在不等于运行时调用成立。',
+      '未复核的图谱结论只能记 heuristic 并写推断链。',
+    ],
+  },
+  {
+    id: 'D3',
+    name: '数据与接口影响',
+    shard: '03-impact/shards/D3.yaml',
+    wave: 2,
+    focus: [
+      '独立分析，并独占横向四类（db / cache / mq / api）：',
+      '- REST API 契约',
+      '- Dubbo 接口和消费者',
+      '- DTO、VO、数据传输结构',
+      '- 数据库表结构、索引、约束',
+      '- MQ 消息生产和消费',
+      '- Redis Key、缓存结构和失效机制',
+      '- MinIO 等外部存储依赖',
+      '',
+      '**契约类触点两侧都要有证据**：生产方 + 消费方各 ≥1，否则写 evidence_gap。',
+    ],
+  },
+  {
+    id: 'D4',
+    name: '非功能及运行影响',
+    shard: '03-impact/shards/D4.yaml',
+    wave: 2,
+    focus: [
+      '独立分析，并独占横向两类（permission / tenant）：',
+      '- 权限与租户隔离',
+      '- 事务边界',
+      '- 幂等和并发',
+      '- 性能和容量',
+      '- 日志、指标、Trace',
+      '- 历史数据兼容',
+      '',
+      '**运行时事实不靠猜**：动态配置、条件装配、反射调用、MQ 运行时拓扑按 cac-runtime-evidence 的通道取证；',
+      '通道未登记即不可用，写 needs_runtime_confirm + evidence_gap。数据库写操作永远禁止。',
+    ],
+  },
+]
 
-  const results = await parallel(
-    tasks.map((t) => () =>
-      agent(
-        assemblePrompt({
-          stage: 'A3',
-          taskId: t.taskId,
-          instance: t.module,
-          writeScope: t.scope,
-          inputs: ['02-requirement/requirement-package.yaml（ART-20，冻结版本）', '02-requirement/decision-log.yaml（ART-22）'],
-          skills: ['cac-evidence-retrieval', 'cac-legacy-saas', 'cac-runtime-evidence'],
-          checks: ['C03'],
-          budget: A3_RETRIEVAL_BUDGET ? `检索预算 ≤${A3_RETRIEVAL_BUDGET} 次（T0 减半）` : '检索预算按技能默认值',
-          revision,
-          extra: t.module ? `\n## 分片范围\n你只负责模块 ${t.module} 的触点，写入 ${US_ROOT}/${t.scope[0]}。不得读其他分片的输出，不得写 impact-package.yaml。` : '',
-        }) +
-          [
-            '',
-            '## A3 分析七步（顺序不可颠倒）',
-            '1. 规则→入口映射（find_entry_points）',
-            '2. 调用链与数据读写（blast_radius / data_read_write_paths）',
-            '3. **静态代码复核**（Read/Grep 关键文件）—— 不可跳过；未经复核的图谱结论只能记 heuristic',
-            '4. 运行时证据（可选；通道不可用写 needs_runtime_confirm + evidence_gap）',
-            '5. 横向逐项检查：DB / 缓存 / MQ / API / 权限 / 租户 —— 六类逐项留痕',
-            '6. 存量行为对比 → constraints[]',
-            '7. 风险分级（RSK 规则）+ 冲突检测',
-            '',
-            '## mandatory 的证据底线',
-            '至少一条 graph_proven / static_analysis / runtime_proven / configuration_proven。',
-            'needs_runtime_confirm **不能单独支撑 mandatory**：要么补实证据，要么降级为 potential 并在 G2 说明。',
-          ].join('\n'),
-        { label: `A3 ${t.module ?? '影响分析'}`, phase: 'A3 影响分析', schema: STAGE_SCHEMA },
-      ),
-    ),
-  )
+/** 整合者是唯一写 ART-30/31/32 的角色。 */
+const A3_INTEGRATOR_SCOPE = [
+  '03-impact/impact-package.yaml',
+  '03-impact/impact-analysis.md',
+  '03-impact/evidence-manifest.yaml',
+]
 
-  // null 重试一次
-  const final = []
-  for (let i = 0; i < results.length; i += 1) {
-    if (results[i]) {
-      final.push(results[i])
-      continue
-    }
-    const t = tasks[i]
-    final.push(
-      await agent(
-        assemblePrompt({
-          stage: 'A3',
-          taskId: `${t.taskId}-retry`,
-          instance: t.module,
-          writeScope: t.scope,
-          inputs: ['02-requirement/requirement-package.yaml（ART-20）', '02-requirement/decision-log.yaml（ART-22）'],
-          skills: ['cac-evidence-retrieval', 'cac-legacy-saas', 'cac-runtime-evidence'],
-          checks: ['C03'],
-          revision,
-        }),
-        { label: `A3 ${t.module ?? ''} 重试`, phase: 'A3 影响分析', schema: STAGE_SCHEMA },
-      ),
-    )
-  }
-  const failedTasks = tasks.filter((_, i) => !final[i]).map((t) => t.taskId)
-  return { results: final.filter(Boolean), failedTasks, sharded: tasks.length > 1 }
+/** 维度 prompt 的公共尾部：角色边界与分片格式要求。 */
+function a3DimensionTail(spec) {
+  return [
+    `## 你的角色：${spec.id} ${spec.name}`,
+    ...spec.focus,
+    '',
+    '## 维度边界（越界即校验失败）',
+    `- 你只负责 ${spec.id}（${spec.name}）这一类影响，写入 ${US_ROOT}/${spec.shard}`,
+    '- 你的必做步骤与独占的横向类别**以 `.cac/skills/cac-evidence-retrieval/SKILL.md` 的维度表为准**，不要凭印象',
+    '- 横向六类归属唯一：你只能写自己独占的类别，0 也要显式写；不得写别的维度负责的类别',
+    '- 每个触点必须写 `horizontal_kinds`（不属任何横向类别写 `[]`）与临时 ID `temp_id`（形如 `' + spec.id + '-001`）',
+    '- 你**不填** `risk` 字段，只给 `risk_rule_hits`（只允许 RSK-NN）；风险由整合者重算',
+    '- 你不写 impact-package.yaml；不读兄弟分片；不替别的维度声明完成',
+    '- 无法产出时 status 写 `failed` 并给 evidence_gap 四要素；能力降级但仍产出时写 `degraded` + degraded_reason + evidence_gap',
+    '',
+    '## 静态复核（第 3 步）不可跳过',
+    '凡未经代码复核的图谱结论，`evidence.type` 只能是 `heuristic`，不能是 `graph_proven`。',
+    '你自己对自己的结论做复核；不得由整合者代为声明。',
+  ].join('\n')
 }
 
-/** 多个 A3 分片返回相同触点时：Workflow 只检测重复并派发同角色汇总实例。 */
-async function mergeA3Shards(results, failedTasks) {
-  if (!results.some((r) => r) || (results.length <= 1 && failedTasks.length === 0)) return results[0] ?? null
+/** 派发一个维度实例；返回 STAGE_SCHEMA 或 null。 */
+async function runA3Dimension(spec, { revision, mode, d1Shard = null }) {
+  const inputs = ['02-requirement/requirement-package.yaml（ART-20，冻结版本）', '02-requirement/decision-log.yaml（ART-22）']
+  if (d1Shard) inputs.push(`${d1Shard}（D1 的入口清单，本波次的屏障输入）`)
   return agent(
-    [
-      '你是 AWF 的 A3 汇总实例（同角色）。多个 A3 分片各自产出触点，现在做**专业归并**：',
-      '',
-      `分片返回：${JSON.stringify(results.map((r) => ({ taskId: r.taskId, counts: r.counts, gateSignals: r.gateSignals, retrieval: r.retrieval, conflicts: r.conflicts })))}`,
-      failedTasks.length > 0 ? `未产出的分片：${failedTasks.join(', ')}（必须登记 evidence_gap，不得当作已完成）` : '全部分片均已产出',
-      '',
-      `输入：${US_ROOT}/03-impact/shards/*.yaml`,
-      `输出（唯一写范围）：${US_ROOT}/03-impact/impact-package.yaml、impact-analysis.md、evidence-manifest.yaml`,
-      '',
-      '要求：',
-      '- 同一 IMPACT-ID + path:line 的重复触点：确认专业含义、证据与风险后合并，不得简单去重丢证据',
-      '- 触点 ID 不得复用或改义；追加只能接续编号',
-      '- 风险等级由 RSK 规则重新算出，risk_rule_hits 只写 RSK-NN',
-      '- 跨分片的证据缺口逐条登记，四要素齐全',
-      '- 你不给实现方案（那是 A4），不改需求（那是 A2）',
-      '',
-      '返回 STAGE_SCHEMA。',
-    ].join('\n'),
-    { label: 'A3 专业归并', phase: 'A3 影响分析', schema: STAGE_SCHEMA },
+    assemblePrompt({
+      stage: 'A3',
+      taskId: `wf2-a3-${spec.id.toLowerCase()}`,
+      instance: `${spec.id} ${spec.name}`,
+      writeScope: [spec.shard],
+      inputs,
+      skills: ['cac-evidence-retrieval', 'cac-legacy-saas', 'cac-runtime-evidence'],
+      checks: ['C03'],
+      budget: A3_RETRIEVAL_BUDGET ? `检索预算 ≤${A3_RETRIEVAL_BUDGET} 次（T0 减半）` : '检索预算按技能默认值',
+      revision,
+      extra: [
+        '',
+        ...(d1Shard
+          ? [
+              '## 屏障（不可绕过）',
+              `本波次的入口清单来自 D1：${US_ROOT}/${d1Shard}`,
+              '- 你**不得**自己从代码搜索起步反推入口——七步第 1 步是「从需求找代码，不从代码找需求」',
+              '- 你的候选触点必须能挂到 D1 入口清单里的某条入口上；挂不上就登记 dimension_gap',
+              '',
+            ]
+          : []),
+        a3DimensionTail(spec),
+      ].join('\n'),
+    }),
+    { label: `A3 ${spec.id} ${spec.name}`, phase: spec.wave === 1 ? 'A3 D1 业务影响' : 'A3 D2/D3/D4 并行', schema: STAGE_SCHEMA },
   )
+}
+
+/** 空返回按未产出处理：同输入最多重试一次，两次都空则交停点（不得按成功推进）。 */
+async function runA3DimensionWithRetry(spec, ctx) {
+  const first = await runA3Dimension(spec, ctx)
+  if (first) return first
+  const retry = await runA3Dimension(spec, ctx)
+  return retry ?? null
+}
+
+/** A3 单实例模式（仅 T0）：一个主体走完七步，直接写 ART-30/31/32。 */
+async function dispatchA3Single({ revision, mode }) {
+  const result = await agent(
+    assemblePrompt({
+      stage: 'A3',
+      taskId: 'wf2-a3-single',
+      instance: '单实例（T0）',
+      writeScope: A3_INTEGRATOR_SCOPE,
+      inputs: ['02-requirement/requirement-package.yaml（ART-20，冻结版本）', '02-requirement/decision-log.yaml（ART-22）'],
+      skills: ['cac-evidence-retrieval', 'cac-legacy-saas', 'cac-runtime-evidence', 'cac-doc-writing'],
+      checks: ['C03'],
+      budget: A3_RETRIEVAL_BUDGET ? `检索预算 ≤${A3_RETRIEVAL_BUDGET} 次（T0 减半）` : '检索预算按技能默认值',
+      revision,
+      extra: [
+        '',
+        '## 单实例模式（仅 T0）',
+        '你一个主体走完七步，并直接产出 ART-30/31/32（不写分片）。',
+        '- `retrieval.analysis_mode` 必须写 `single`，并写 `single_mode_reason` 说明为什么本次不拆四维度',
+        '- 每个触点必须写 `horizontal_kinds`（不属任何横向类别写 `[]`）；单实例模式**不写** `dimensions`',
+        '- `retrieval.stats.horizontal` 必须等于从触点 `horizontal_kinds` 重算的计数，不得另行汇总',
+        '- 风险等级由 RSK 规则算出，`risk_rule_hits` 只写 RSK-NN，不自评',
+        '- 第 3 步静态复核不可跳过：未经代码复核的图谱结论只能记 heuristic',
+      ].join('\n'),
+    }),
+    { label: 'A3 单实例（T0）', phase: 'A3 D1 业务影响', schema: STAGE_SCHEMA },
+  )
+  return result ?? null
+}
+
+/**
+ * A3 四维度编排：屏障 → 并行 → 整合。
+ * 任何维度连续两次返回空或报 status=failed，都**不派发整合者**——整合一份缺维度的结果
+ * 只会诱使整合者替它补结论，整类影响就被洗成「已分析」。
+ */
+async function dispatchA3({ revision, mode }) {
+  if (mode === 'single') {
+    // 空返回按未产出处理：同输入最多重试一次（与维度实例同一语义）
+    const single = (await dispatchA3Single({ revision, mode })) ?? (await dispatchA3Single({ revision, mode }))
+    if (!single) {
+      return { merged: null, mode, dimensionResults: [], stop: { reason: 'A3 单实例连续两次返回空', detail: 'T0 单实例模式' } }
+    }
+    return { merged: single, mode, dimensionResults: [], stop: null }
+  }
+
+  const wave1 = A3_DIMENSION_DISPATCH.filter((d) => d.wave === 1)
+  const wave2 = A3_DIMENSION_DISPATCH.filter((d) => d.wave === 2)
+
+  // ── wave 1：屏障 ──
+  const barrierResults = []
+  for (const spec of wave1) {
+    barrierResults.push(await runA3DimensionWithRetry(spec, { revision, mode }))
+  }
+  const d1 = barrierResults[0]
+  const d1Shard = wave1[0].shard
+  if (!d1) {
+    return {
+      merged: null,
+      mode,
+      dimensionResults: [],
+      stop: { reason: `A3 屏障维度 ${wave1[0].id}（${wave1[0].name}）连续两次返回空：规则→入口映射未完成，下游不得从代码反推入口`, detail: wave1[0].id },
+    }
+  }
+
+  // ── wave 2：三维度并行 ──
+  const parallelResults = await parallel(
+    wave2.map((spec) => () => runA3Dimension(spec, { revision, mode, d1Shard })),
+  )
+  const wave2Results = []
+  for (let i = 0; i < parallelResults.length; i += 1) {
+    if (parallelResults[i]) {
+      wave2Results.push(parallelResults[i])
+      continue
+    }
+    // 空返回重试一次（retry 语义与屏障一致）
+    wave2Results.push(await runA3Dimension(wave2[i], { revision, mode, d1Shard }))
+  }
+
+  const allResults = [...barrierResults, ...wave2Results].filter(Boolean)
+  const failedTasks = []
+  for (let i = 0; i < A3_DIMENSION_DISPATCH.length; i += 1) {
+    const spec = A3_DIMENSION_DISPATCH[i]
+    const r = i === 0 ? barrierResults[0] : wave2Results[i - 1]
+    if (!r) failedTasks.push(`${spec.id}（${spec.name}）连续两次返回空`)
+    else if (r.dimensionStatus === 'failed') failedTasks.push(`${spec.id}（${spec.name}）报 status=failed`)
+  }
+  if (failedTasks.length > 0) {
+    return {
+      merged: null,
+      mode,
+      dimensionResults: allResults,
+      stop: { reason: `A3 维度未产出：${failedTasks.join('、')}——整类影响未分析，不得按已完成推进`, detail: failedTasks.join(',') },
+    }
+  }
+
+  // ── wave 3：整合者 ──
+  const merged = await agent(
+    assemblePrompt({
+      stage: 'A3',
+      taskId: 'wf2-a3-integrator',
+      instance: '整合者',
+      writeScope: A3_INTEGRATOR_SCOPE,
+      inputs: [
+        '02-requirement/requirement-package.yaml（ART-20，冻结版本）',
+        '02-requirement/decision-log.yaml（ART-22）',
+        ...A3_DIMENSION_DISPATCH.map((d) => `${d.shard}（${d.id} ${d.name}）`),
+      ],
+      skills: ['cac-evidence-retrieval', 'cac-legacy-saas', 'cac-doc-writing'],
+      checks: ['C03'],
+      revision,
+      extra: [
+        '',
+        '## 整合职责（专业归并，不是简单去重）',
+        `分片返回：${JSON.stringify(allResults.map((r) => ({ taskId: r.taskId, dimension: r.dimension, dimensionStatus: r.dimensionStatus, counts: r.counts, retrieval: r.retrieval, blocked: r.blocked })))}`,
+        '',
+        '1. **去重**：同一 `path:line` 被多个维度报出时合并为一条触点，`dimensions` 记全部报出方，**证据取并集，不得丢证据**',
+        '2. **分配正式 ID**：维度用临时 `temp_id`，正式 `IMPACT-NNN` 由你统一分配；**不得复用或改义已有 ID**，追加只能接续编号',
+        '3. **重算风险**：`risk` 由 `risk_rule_hits` 算出取最高等级；无命中不得低于 MEDIUM；`risk_rule_hits` 只写 RSK-NN',
+        '4. **投影留痕**：顶层 `retrieval.stats.*` 与 `horizontal` 从维度与触点投影得出，**不得另行汇总**——适配器会从触点重算并比对',
+        '   `retrieval.analysis_mode` 写 `dimensions`；四维度留痕逐个转写，degraded/failed 的 `degraded_reason` 与 `evidence_gap` 必须保留',
+        '5. **每个触点必须写** `dimensions`（报出它的维度）与 `horizontal_kinds`（不属任何类别写 `[]`）',
+        '6. **交叉校验** `cross_checks[]`，每条必须写 `finding`：',
+        '   - `requirement_code_match`（**必做**）：逐条核对需求依据与代码证据是否匹配',
+        '   - `duplicate_impact` / `evidence_conflict` / `dimension_gap` / `business_graph_gap` 按实际发生登记',
+        '7. **冲突检测**：`in_flight`（近 30 天同文件改动）/ `cross_us`（portfolio 的 claims[]，含 PROVISIONAL）/ `contract`（契约双方）',
+        '',
+        '## 你不做',
+        '- 不给实现方案（那是 A4）；不改需求（那是 A2）',
+        '- **不替任何维度声明静态复核完成**；不替未产出的维度补结论',
+        '- 不改分片文件（分片是只读输入）',
+      ].join('\n'),
+    }),
+    { label: 'A3 整合者', phase: 'A3 整合', schema: STAGE_SCHEMA },
+  )
+  return { merged: merged ?? null, mode, dimensionResults: allResults, stop: null }
 }
 
 /** A4：数据专项与契约专项可并行，但都必须等整合完成才交 A5。 */
@@ -495,25 +691,29 @@ push({ stage: 'A0', phase: '交接校验', detail: needG1 ? `G1=${G1.status}（$
 let a3 = null
 if (RESUME_FROM !== 'A4' && RESUME_FROM !== 'A5') {
   actions += 1
-  const a3Run = await dispatchA3({ modules: A.modules ?? null, revision: REVISION })
-  if (a3Run.failedTasks.length > 0) {
+  // T0 默认单实例（检索预算减半），T1/T2 拆四维度。降级只能由人在 G1 显式确认，
+  // 因此模式只按 change_tier 推导，不接受 args 悄悄把 T1 降成 single。
+  const a3Mode = CHANGE_TIER === 'T0' ? 'single' : 'dimensions'
+  const a3Run = await dispatchA3({ revision: REVISION, mode: a3Mode })
+  if (a3Run.stop) {
     return {
       status: 'stopped',
       stop: 'BLOCKED',
       usId: US_ID,
       state: 'BLOCKED',
-      reason: `A3 分片 ${a3Run.failedTasks.join(', ')} 连续两次返回空`,
+      reason: a3Run.stop.reason,
+      detail: a3Run.stop.detail,
       stateAfterSuggested: 'BLOCKED',
       next: 'A0 协调恢复；恢复点 A3_RUNNING',
       log,
     }
   }
-  a3 = await mergeA3Shards(a3Run.results, a3Run.failedTasks)
-  if (!a3) return { status: 'error', error: 'A3 归并返回空，未做任何推进', log }
+  a3 = a3Run.merged
+  if (!a3) return { status: 'error', error: 'A3 整合者返回空，未做任何推进', log }
   push({
     stage: 'A3',
-    phase: 'A3 影响分析',
-    detail: `bundle=${a3.bundleId} v${a3.version}；blocker=${a3.gateSignals?.blocker ?? 0} high=${a3.gateSignals?.high ?? 0} mandatory=${a3.gateSignals?.mandatory ?? 0}`,
+    phase: a3Mode === 'single' ? 'A3 单实例（T0）' : 'A3 整合',
+    detail: `mode=${a3Mode}；bundle=${a3.bundleId} v${a3.version}；blocker=${a3.gateSignals?.blocker ?? 0} high=${a3.gateSignals?.high ?? 0} mandatory=${a3.gateSignals?.mandatory ?? 0}`,
   })
 
   if (actions >= MAX_ACTIONS || overBudget()) {
@@ -545,7 +745,7 @@ if (RESUME_FROM !== 'A4' && RESUME_FROM !== 'A5') {
       stop: 'NEED_REWORK',
       usId: US_ID,
       state: 'A3_RUNNING',
-      reason: 'C03 / 证据模型 / 检索留痕未通过：触点无需求依据、mandatory 缺实证据、或跳过静态复核',
+      reason: 'C03 / 证据模型 / 检索留痕 / 维度留痕未通过：触点无需求依据、mandatory 缺实证据、跳过静态复核、或某一维度未产出却被顶层 true 掩盖',
       failures: v3.failures,
       pendingHuman: v3.pendingHuman ?? [],
       countersSuggested: { evidence_retry_count: retry + 1 },

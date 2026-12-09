@@ -60,7 +60,7 @@ export function buildTools(deps) {
         additionalProperties: false,
         required: ['us_id', 'verify_mode', 'repository', 'knowledge_graph', 'platform_context', 'documentation', 'skills', 'runtime_channels', 'worktree_path'],
         properties: {
-          us_id: { type: 'string', description: 'US 标识，格式 US-YYYY-NNN' },
+          us_id: { type: 'string', description: 'US 标识，格式 USYYYYMMXXXXXX' },
           us_ref: { type: 'string', description: 'US 平台链接或本地文件路径，透传给 A1 需求获取' },
           verify_mode: { type: 'string', enum: ['quick', 'iterative', 'final'], description: 'quick=不停门禁且产物禁交付；iterative=只审核心要素（默认）；final=审全部模糊要素' },
           repository: { type: 'string', description: '仓库身份，例如 fincloud-etp/release/10.x@8f3a9c2；由人指定，不用当前 HEAD' },

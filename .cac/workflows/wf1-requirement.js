@@ -3,7 +3,7 @@ export const meta = {
   description: 'AWF WF1 · US 信息获取与澄清：Preflight → A1 取回并固化 US（可按附件集合并行分片）→ A2 澄清与结构化 → C13/C14/C01/C02 机械校验 → 澄清停点或 G1 停点。返回可恢复游标，不写全局状态。',
   whenToUse: '对一个新 US 开始需求获取与澄清时。用法：Workflow({name:"awf-wf1", args:{usId:"US-2026-001", runMode:"final", changeTier:"T1", baseline:{...}, maxActions:8}})。只需给 US 编号：正文、附件与图片由 A1 调 cac-requirement-fetch 按编号取回。澄清问题由 A0 向人提问后，用 args.answers 显式恢复；不得靠沉默推进。',
   phases: [
-    { title: 'Preflight', detail: '确定性校验适配器检查基线六项、工作树 head==base、知识层与运行时通道' },
+    { title: 'Preflight', detail: '确定性校验适配器检查 base_commit、工作树 head==base、随基线推导的知识层与运行时通道' },
     { title: 'A1 需求获取', detail: 'etp-requirement-collector 取回正文/附件/图片，逐张识读，按内容块判前后端归属' },
     { title: 'A1 机械校验', detail: 'C13 / C14：内容块归属、图内后端信号、来源与附件可追溯' },
     { title: 'A2 需求澄清', detail: 'etp-requirement-analyst 产出规则、AC、OQ、DEC、存量行为与冲突' },
@@ -147,12 +147,12 @@ function assemblePrompt(spec) {
     '',
     '## 3. 输入产物与版本',
     ...inputs.map((i) => `- ${US_ROOT}/${i}`),
-    `- 基线：${US_ROOT}/00-workflow/analysis-baseline.yaml（ART-01，六项由人提供）`,
+    `- 基线：${US_ROOT}/00-workflow/analysis-baseline.yaml（ART-01，唯一锚点是 base_commit）`,
     '',
     '## 4. 基线、工作树与知识层',
-    `- repo / graph / docs / skills / worktree 均来自上面的人工登记基线；不得自取当前 HEAD，不得切换图谱版本`,
+    `- repo / graph / docs / skills / worktree 均来自登记的基线：它们是这个 base_commit 的内容投影，不得切换到别的 commit 或图谱版本`,
     `- L0 平台知识：<REPO_ROOT>/AGENTS.md 第 1 章；L1 产品边界：<REPO_ROOT>/AGENTS.md 第 2 章；L2 模块知识按 applicable_modules 命中再读`,
-    `- 运行时通道可用性以基线 runtime_channels 为准；未登记即不可用`,
+    `- 运行时通道可用性以基线 runtime_channels 为准：R1 默认 on，R2–R4 未登记即不可用`,
     '',
     '## 5. 本任务输出目录与写范围（越界即判校验失败）',
     ...writeScope.map((w) => `- ${US_ROOT}/${w}`),
@@ -222,29 +222,29 @@ async function runAdapter(spec) {
   )
 }
 
-/** Preflight：基线六项、工作树、知识层、通道。缺失即停，不猜测补齐（PREFLIGHT_SCHEMA）。 */
+/** Preflight：base_commit、工作树、随基线推导的知识层与通道。缺失即停，不猜测补齐（PREFLIGHT_SCHEMA）。 */
 async function preflight() {
   return agent(
     [
-      '你是 AWF 的 Preflight 执行者。检查这个 US 是否具备开始 A1 的条件，**不补齐、不猜测、不取当前 HEAD**。',
+      '你是 AWF 的 Preflight 执行者。检查这个 US 是否具备开始 A1 的条件，**不补齐、不猜测**。',
       '',
       `US：${US_ID}，产物根：${US_ROOT}`,
       `人工提供的基线（args 原样）：${JSON.stringify(BASELINE)}`,
       '',
       '逐项检查并给 {id, passed, detail}：',
-      '1. BASE-REPO  基线 repository 存在且含 base_commit（形如 org/repo@8f3a9c2）',
-      '2. BASE-GRAPH knowledge_graph 已登记（或显式写 unavailable）；落后 commit 未超 lag_policy',
+      '1. BASE-REPO  基线 repository 存在且含 base_commit（形如 org/repo@8f3a9c2）—— 它是唯一锚点',
+      '2. BASE-GRAPH knowledge_graph 已登记：unavailable（图谱未建）或 commit 等于 base_commit',
       '3. BASE-CTX   platform_context（L0/L1 章节标识与 content_hash）已登记 —— 缺失则不得开始 A1（C12）',
-      '4. BASE-DOCS  documentation 已登记（无则写 none）',
-      '5. BASE-SKILLS skills 版本已登记',
-      '6. BASE-RT    runtime_channels 已登记（未登记即视为不可用，不影响 A1）',
+      '4. BASE-DOCS  documentation 已登记（无规范文档则 docs: []）',
+      '5. BASE-SKILLS skills 版本已登记（读自 plugin.json）',
+      '6. BASE-RT    runtime_channels 已登记（R1 默认 on，R2–R4 未登记即 off，不影响 A1；**不得即席探测**）',
       '7. WT-HEAD    工作树存在且 head_commit == base_commit（每个 US 一棵工作树）',
-      '8. KT-L0L1    <REPO_ROOT>/AGENTS.md 第 1、2 章存在且非模板骨架（带「待补」视为未填充）',
       '',
       `用 \`node <REPO_ROOT>/.cac/lib/verify.mjs --us ${US_ID} --root ${ROOT} --manifest\` 读取现有 manifest（如存在）。`,
       '也可以运行 `node -e` 读文件，但不得写入任何文件。',
       '',
-      'ready=true 仅当 1–7 全通过（8 缺失时 ready=false 并在 failures 写明「知识层未填充」）。',
+      'L0/L1 内容由人维护，A0 不检查它是否填完，也不替人补章节。',
+      'ready=true 仅当 1–7 全通过。',
       '返回 PREFLIGHT_SCHEMA。',
     ].join('\n'),
     { label: 'Preflight', phase: 'Preflight', schema: PREFLIGHT_SCHEMA },
@@ -402,10 +402,10 @@ if (!pre.ready) {
     stop: 'BLOCKED',
     usId: US_ID,
     state: 'BLOCKED',
-    reason: 'Preflight 未通过：基线/工作树/知识层缺失。插件不会用当前 HEAD 猜基线，也不会替你补 L0/L1。',
+    reason: 'Preflight 未通过：base_commit 未定或工作树缺失。A0 不猜基线。',
     failures: pre.failures,
     stateAfterSuggested: 'BLOCKED',
-    next: '由人补齐基线六项与工作树后，用 cac-start 重新登记，再执行本 Workflow',
+    next: '由人确认 base_commit 与工作树后，用 cac-start 重新登记，再执行本 Workflow',
     log,
   }
 }

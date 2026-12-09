@@ -56,6 +56,8 @@ node .cac/lib/verify.mjs --us <US-ID> --stage A3
 | **`gateSignals`** | **首屏置顶**：`blocker` / `high` / `mandatory` / `evidence_gaps` |
 | BLOCKER 逐条 | 必须三选一：`accepted`（带 `mitigation`）/ `fixed` / `rejected`（说明为何 RSK 命中但实际不成立） |
 | 必须确认的六项 | 影响面完整性、风险分级、`mandatory` 真必改、`potential` 不改理由、缺口接受、跨 US 排期 |
+| **维度状态** | `ART-30.retrieval.dimensions` 逐个列出 `status`；`degraded` 的写降级原因，`single` 模式必须写理由 |
+| **D1 知识来源** | `knowledge_source` 不是 `business_graph` 时，必须展示 `business_graph_gap` 说明哪些业务链路结论因此降级 |
 
 **`BLOCKER` 不阻断进门禁**——它的处置权就在 G2。「有未决 BLOCKER 不得进 `WAITING_G2`」与「BLOCKER 必须由 G2 裁决」不能同时成立，否则两条互相否定，高风险 US 只能永久卡死。
 
