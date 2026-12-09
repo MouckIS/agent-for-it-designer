@@ -1,9 +1,9 @@
 /**
  * 产物读写与规范化哈希。
  *
- * §3.6.1：事实源（YAML）记 content_hash —— 本文件去掉 content_hash 字段后的规范化哈希；
- *         渲染件（Markdown）记 source_hash —— 必须等于事实源的 content_hash。
- * §3.6.2：C18 只比较三个具名字段，不比较两个文件的字节哈希（合法产物也能通过）。
+ * 双产物纪律：事实源（YAML）记 content_hash —— 本文件去掉 content_hash 字段后的规范化哈希；
+ * 渲染件（Markdown）记 source_hash —— 必须等于事实源的 content_hash。
+ * C18 只比较三个具名字段，不比较两个文件的字节哈希（合法产物也能通过）。
  *
  * 「规范化」在这里的定义：键按字典序排序、缩进 2 空格、行尾 LF、无注释。
  * 它是确定性的，因此同一份语义内容必然得到同一个哈希，人工重排 YAML 不会让 C18 误报。
@@ -25,7 +25,7 @@ export class ArtifactError extends Error {
 
 /**
  * 稳定序列化：键排序、数组保序（数组顺序是语义的一部分）、字符串原样。
- * 用于算 content_hash 与做字段级 diff（§12.7「仅措辞」判定）。
+ * 用于算 content_hash 与做字段级 diff（「仅措辞」判定）。
  */
 export function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize)
@@ -42,11 +42,11 @@ export function canonicalize(value) {
 }
 
 /**
- * 事实源的 content_hash（§3.6.1）：**本文件**去掉 content_hash 字段后的规范化哈希。
+ * 事实源的 content_hash：**本文件**去掉 content_hash 字段后的规范化哈希。
  *
  * 覆盖范围是整个文档（artifact 公共头 + 全部正文），不是只有公共头 ——
  * 否则手工改正文（规则、触点、文件清单）不会被 C18 抓到，等于哈希形同虚设。
- * 渲染件的 source_hash 必须等于它（§3.6.2）。
+ * 渲染件的 source_hash 必须等于它。
  */
 export function contentHashOf(doc) {
   if (!doc || typeof doc !== 'object') throw new ArtifactError('事实源必须是对象')
@@ -125,9 +125,9 @@ export function existsNonEmpty(path) {
 }
 
 /**
- * §12.7：字段级 diff，用于判定「仅措辞」。
+ * 字段级 diff，用于判定「仅措辞」。
  * 返回 { changedFields, textOnly, structural }。
- * textOnly 为真当且仅当 §12.7 的三条全部满足：
+ * textOnly 为真当且仅当三条标准全部满足：
  *   ① 结构化字段（id/类型/状态/引用/数值）无变化；
  *   ② 覆盖矩阵行数与 ref_id 不变；
  *   ③ diff 只涉及 description / notes / reason 三类自然语言字段。

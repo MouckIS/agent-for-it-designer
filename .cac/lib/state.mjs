@@ -1,9 +1,9 @@
 /**
  * 全局状态与门禁记录的写入层（A0 操作技能的唯一写入口）。
  *
- * §2.2 K9：workflow-manifest.yaml 的 status 与 approvals 只由 A0 通过操作技能写入；
- *          专业 Subagent 无权修改，Workflow 只提交状态迁移建议。
- * §12.4 第 1 条：只有 A0 能改全局 status 与 orchestration。
+ * workflow-manifest.yaml 的 status 与 approvals 只由 A0 通过操作技能写入；
+ * 专业 Subagent 无权修改，Workflow 只提交状态迁移建议。
+ * 只有 A0 能改全局 status 与 orchestration。
  *
  * 本模块只提供「写」的能力，是否可以写由调用它的操作技能（cac-gate / cac-start /
  * cac-rerun）按门禁纪律决定。子代理 prompt 里没有这些入口。
@@ -31,7 +31,7 @@ export class StateError extends Error {
   }
 }
 
-/** §10.1 明确禁止当审批人填写的角色名。 */
+/** 明确禁止当审批人填写的角色名。 */
 const ROLE_NAMES = new Set(['架构师', '产品', '产品经理', '研发', '开发', '技术负责人', '项目经理', '测试', '运维', '安全'])
 
 export function readManifest(path) {
@@ -93,7 +93,7 @@ function notStarted() {
 }
 
 /**
- * 状态迁移。§12.4：
+ * 状态迁移：
  *   - 守卫不满足不得迁移，记 failed_transition
  *   - 每次迁移写 ART-03 的 transitions[]
  *   - 人工决定必须同时写 approvals
@@ -123,7 +123,7 @@ export function transition(manifest, { to, reason, operator, runId = null, check
   return manifest
 }
 
-/** 守卫不满足时记 failed_transition，不改状态（§12.4 第 3 条：不允许「先过去再补」）。 */
+/** 守卫不满足时记 failed_transition，不改状态（不允许「先过去再补」）。 */
 export function recordFailedTransition(manifest, { to, reason, runId = null }) {
   manifest.failed_transitions = manifest.failed_transitions ?? []
   manifest.failed_transitions.push({ at: new Date().toISOString(), from: manifest.status, to, reason, run_id: runId })
@@ -132,7 +132,7 @@ export function recordFailedTransition(manifest, { to, reason, runId = null }) {
 }
 
 /**
- * 写门禁结论。§10.1 纪律：
+ * 写门禁结论。门禁纪律：
  *   - approver 必须是真实姓名；为空即拒绝
  *   - status=APPROVED 但阻断项未清零 → 拒绝
  *   - PARTIALLY_APPROVED 必须列待定清单 + 责任人 + 期限，且不改变状态机路径
@@ -150,7 +150,7 @@ export function recordGate(manifest, { gate, decision, approver, notes = null, d
     if (approver.trim() === 'A0' || /^(agent|bot|system|自动|ai)$/i.test(approver.trim())) {
       throw new StateError(`${gate} 审批人不得是 Agent 或系统：门禁只能由人作出决定（P6）`)
     }
-    // §10.1：记 approver: 张工，不记 approver_role: 架构师。角色只是流程说明，责任要落到人。
+    // 记 approver: 张工，不记 approver_role: 架构师。角色只是流程说明，责任要落到人。
     if (ROLE_NAMES.has(approver.trim()) || /^(架构师|产品经理|研发|技术负责人|项目经理|测试|leader|manager|pm|qa|tech\s*lead)$/i.test(approver.trim())) {
       throw new StateError(`${gate} 审批人必须是真实姓名，不得填角色（当前「${approver.trim()}」）：责任要落到人`)
     }
@@ -173,7 +173,7 @@ export function recordGate(manifest, { gate, decision, approver, notes = null, d
   if (decision === 'REJECTED') {
     if (!REJECT_TARGETS.includes(rejectedTo)) throw new StateError(`REJECTED 必须给 rejected_to（${REJECT_TARGETS.join('/')}）`)
   }
-  // accepted_gaps 必须有 mitigation：接受缺口不等于不管理缺口（§7.7）
+  // accepted_gaps 必须有 mitigation：接受缺口不等于不管理缺口
   for (const gap of acceptedGaps) {
     if (!gap?.mitigation) throw new StateError(`accepted_gaps[${gap?.impact_id ?? '?'}] 缺 mitigation`)
     if (!gap?.accepted_by) throw new StateError(`accepted_gaps[${gap?.impact_id ?? '?'}] 缺 accepted_by`)
@@ -198,7 +198,7 @@ export function recordGate(manifest, { gate, decision, approver, notes = null, d
   return record
 }
 
-/** §13.2：BLOCKED 必须产出阻断卡。 */
+/** BLOCKED 必须产出阻断卡。 */
 export function addBlockedReason(manifest, { type, stage, summary, detail, returnTo, needs, owner }) {
   if (!BLOCKED_TYPES.includes(type)) throw new StateError(`非法阻断类型 ${type}（${BLOCKED_TYPES.join('/')}）`)
   if (!summary) throw new StateError('阻断卡缺 summary')
@@ -225,7 +225,7 @@ export function addBlockedReason(manifest, { type, stage, summary, detail, retur
   return id
 }
 
-/** §12.7：人工修改登记。 */
+/** 人工修改登记。 */
 export function addHumanEdit(manifest, { file, type, fieldSummary, recheckGate }) {
   manifest.human_edits = manifest.human_edits ?? []
   const edit = {
@@ -240,7 +240,7 @@ export function addHumanEdit(manifest, { file, type, fieldSummary, recheckGate }
   return edit
 }
 
-/** §12.6 第 4 步：向 ART-00.stale[] 追加失效记录。 */
+/** 向 ART-00.stale[] 追加失效记录。 */
 export function addStale(manifest, { stage, ref, reason, runId }) {
   manifest.stale = manifest.stale ?? []
   manifest.stale.push({ stage, ref, reason, at: new Date().toISOString(), run_id: runId ?? null })

@@ -1,8 +1,8 @@
 /**
  * 确定性校验适配器自测。
  *
- * 覆盖三类：正例通过、负例必须 FAIL（§15.1「门禁有效」「证据有效」）、结构一致性
- * （状态集/架构映射/路由键集合，§12.1 第 4 条要求比对集合而不是只测一次顺利执行）。
+ * 覆盖三类：正例通过、负例必须 FAIL（门禁有效、证据有效）、结构一致性
+ * （状态集/架构映射/路由键集合，比对集合而不是只测一次顺利执行）。
  *
  * 运行：node .cac/test/adapter.test.mjs
  */
@@ -330,7 +330,7 @@ function goodArtifacts() {
 
 const clone = (v) => JSON.parse(JSON.stringify(v))
 
-// ── 1. 结构一致性（§12.1 第 4 条：比对集合）───────────────────────────────────
+// ── 1. 结构一致性（比对集合）──────────────────────────────────────────────────
 
 process.stdout.write('\n结构一致性\n')
 
@@ -341,7 +341,7 @@ test('17 状态齐全且顺序固定', () => {
   assert.equal(STATES[16], 'BLOCKED')
 })
 
-test('每个状态都有架构状态映射（§2.7）', () => {
+test('每个状态都有架构状态映射', () => {
   for (const s of STATES) {
     assert.ok(STATE_TO_ORCHESTRATION[s], `${s} 缺架构状态映射`)
     assert.ok(ORCHESTRATIONS.includes(STATE_TO_ORCHESTRATION[s]), `${s} 映射到非法架构状态`)
@@ -349,7 +349,7 @@ test('每个状态都有架构状态映射（§2.7）', () => {
   assert.equal(Object.keys(STATE_TO_ORCHESTRATION).length, 17)
 })
 
-test('WF1 覆盖 A1/A2/WAITING_G1，WF2 覆盖 A3–A5（§2.7 实现映射）', () => {
+test('WF1 覆盖 A1/A2/WAITING_G1，WF2 覆盖 A3–A5（实现映射）', () => {
   assert.equal(STATE_TO_ORCHESTRATION.BASELINE_CONFIRMED, 'WF1_RUNNING')
   assert.equal(STATE_TO_ORCHESTRATION.A1_RUNNING, 'WF1_RUNNING')
   assert.equal(STATE_TO_ORCHESTRATION.A2_RUNNING, 'WF1_RUNNING')
@@ -359,7 +359,7 @@ test('WF1 覆盖 A1/A2/WAITING_G1，WF2 覆盖 A3–A5（§2.7 实现映射）',
   assert.equal(STATE_TO_ORCHESTRATION.COMPLETED_AUTO, 'DELIVERY_READY')
 })
 
-test('C01–C20 齐全且编号接续（§4.2）', () => {
+test('C01–C20 齐全且编号接续', () => {
   const ids = Object.keys(CHECKS)
   assert.equal(ids.length, 20)
   for (let i = 1; i <= 20; i += 1) {
@@ -367,7 +367,7 @@ test('C01–C20 齐全且编号接续（§4.2）', () => {
   }
 })
 
-test('C04/C10 是 post_gate，其余是 pre_gate（§4.6.2）', () => {
+test('C04/C10 是 post_gate，其余是 pre_gate', () => {
   assert.equal(CHECKS.C04.timing, 'post_gate')
   assert.equal(CHECKS.C10.timing, 'post_gate')
   for (const [id, spec] of Object.entries(CHECKS)) {
@@ -376,7 +376,7 @@ test('C04/C10 是 post_gate，其余是 pre_gate（§4.6.2）', () => {
   }
 })
 
-test('阶段 pre_gate 集合与 §4.6.2 表逐项一致', () => {
+test('阶段 pre_gate 集合与 constants 的 STAGE_PRE_GATE 表逐项一致', () => {
   assert.deepEqual(STAGE_PRE_GATE.A1, ['C13', 'C14'])
   assert.deepEqual(STAGE_PRE_GATE.A2, ['C01', 'C02'])
   assert.deepEqual(STAGE_PRE_GATE.A3, ['C03'])
@@ -385,7 +385,7 @@ test('阶段 pre_gate 集合与 §4.6.2 表逐项一致', () => {
   assert.deepEqual(POST_GATE, ['C04', 'C10'])
 })
 
-test('checksForStage = pre_gate + 迁移前 sweep（§12.4 第 6 条）', () => {
+test('checksForStage = pre_gate + 迁移前 sweep', () => {
   assert.deepEqual(checksForStage('A1'), ['C12', 'C13', 'C14'])
   assert.deepEqual(checksForStage('A2'), ['C01', 'C02', 'C12'])
   assert.deepEqual(checksForStage('A3'), ['C03', 'C12'])
@@ -394,7 +394,7 @@ test('checksForStage = pre_gate + 迁移前 sweep（§12.4 第 6 条）', () => 
   assert.deepEqual(checksForStage('A3', 'post_gate'), ['C04', 'C10'])
 })
 
-test('RSK 规则等级与 §4.4 表一致', () => {
+test('RSK 规则等级与 constants 的 RSK_RULES 表一致', () => {
   assert.equal(RSK_RULES['RSK-01'].level, 'BLOCKER')
   assert.equal(RSK_RULES['RSK-05'].level, 'HIGH')
   assert.equal(RSK_RULES['RSK-10'].level, 'MEDIUM')
@@ -402,14 +402,14 @@ test('RSK 规则等级与 §4.4 表一致', () => {
   assert.equal(Object.keys(RSK_RULES).length, 12)
 })
 
-test('risk 由 hits 算出，无命中不得低于 MEDIUM（§4.4）', () => {
+test('risk 由 hits 算出，无命中不得低于 MEDIUM', () => {
   assert.equal(riskFromHits(['RSK-01', 'RSK-10']), 'BLOCKER')
   assert.equal(riskFromHits(['RSK-05', 'RSK-11']), 'HIGH')
   assert.equal(riskFromHits([]), 'MEDIUM')
   assert.equal(riskFromHits(['RSK-12']), 'INFO')
 })
 
-test('产物总表覆盖 ART-00…ART-52（§11.1）', () => {
+test('产物总表覆盖 ART-00…ART-52', () => {
   for (const id of ['ART-00', 'ART-01', 'ART-02', 'ART-03', 'ART-04', 'ART-10', 'ART-11', 'ART-20', 'ART-21', 'ART-22', 'ART-30', 'ART-31', 'ART-32', 'ART-40', 'ART-41', 'ART-42', 'ART-43', 'ART-44', 'ART-50', 'ART-51', 'ART-52']) {
     assert.ok(ARTIFACTS[id], `缺 ${id}`)
   }
@@ -465,7 +465,7 @@ test('C17：补上 A4 提供的 note 后通过（说明由 A4 给，不由适配
   assert.ok(c17.pendingHuman.length > 0, 'Missing 必须进 pendingHuman 交 G3 知悉')
 })
 
-// ── 3. 负例（§15.1 要求）─────────────────────────────────────────────────────
+// ── 3. 负例 ──────────────────────────────────────────────────────────────────
 
 process.stdout.write('\n负例必须拦下\n')
 
@@ -498,7 +498,7 @@ test('负例：代码现状写成需求（existing + behavior_change=YES）→ C
   assert.ok(r.failures.some((f) => f.includes('behavior_change 必须为 NO')))
 })
 
-test('负例：behavior_change 写布尔值（V3 F-40）→ C02 FAIL', () => {
+test('负例：behavior_change 写布尔值 → C02 FAIL', () => {
   const art = clone(good)
   art['ART-20'].rules[0].behavior_change = true
   assert.equal(checkC02(art).passed, false)
@@ -513,7 +513,7 @@ test('负例：mandatory 触点无需求依据 → C03 FAIL', () => {
   assert.ok(r.failures.some((f) => f.includes('IMPACT-007')))
 })
 
-test('负例：mandatory 只有 needs_runtime_confirm（V3 F-28 死结）→ 证据 FAIL', () => {
+test('负例：mandatory 只有 needs_runtime_confirm → 证据 FAIL', () => {
   const art = clone(good)
   art['ART-30'].impacts[0].evidence = [{ type: 'needs_runtime_confirm', reference: 'runtime:pending' }]
   art['ART-30'].impacts[0].evidence_gap = {
@@ -800,7 +800,7 @@ test('G2 阻断项：HIGH 带 evidence_gap 未接受 → G2-B02 命中', () => {
   assert.equal(g2Blockers(art, { approvals: { G2: { accepted_gaps: ['IMPACT-007'] } } }).find((b) => b.id === 'G2-B02').hit, false)
 })
 
-test('BLOCKER 必须能进 G2（修正 V3 F-02 的死锁）', () => {
+test('BLOCKER 必须能进 G2（不得死锁）', () => {
   const art = clone(good)
   art['ART-30'].impacts[0].risk = 'BLOCKER'
   art['ART-30'].impacts[0].risk_rule_hits = ['RSK-01', 'RSK-05']
@@ -841,7 +841,7 @@ test('PARTIALLY_APPROVED 必须列待定清单，且不改变状态机路径', (
     pendingItems: [{ item: 'R-010 口径待产品确认', owner: '李工', due: '2026-12-20' }],
   })
   assert.equal(rec.status, 'PARTIALLY_APPROVED')
-  assert.equal(m.status, 'WAITING_G1', 'PARTIALLY_APPROVED 不得改变状态机路径（V3 F-14 同类问题）')
+  assert.equal(m.status, 'WAITING_G1', 'PARTIALLY_APPROVED 不得改变状态机路径')
 })
 
 test('REJECTED 必须给 rejected_to', () => {
@@ -899,7 +899,7 @@ test('状态迁移守卫：未 APPROVED 不得越过门禁', () => {
   assert.throws(() => transition(m, { to: 'A3_RUNNING', reason: '想跳过 G1', requireApproval: 'G1' }), /未 APPROVED/)
 })
 
-// ── 5. 「仅措辞」判定（§12.7，修正 V3 F-14 的无判定算法）────────────────────────
+// ── 5. 「仅措辞」判定 ────────────────────────────────────────────────────────
 
 process.stdout.write('\n仅措辞判定\n')
 

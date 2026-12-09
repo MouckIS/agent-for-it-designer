@@ -125,7 +125,7 @@ A0 负责传递：
 4. **显式恢复 WF1**（不得在 WF2 内嵌套 WF1）
 5. WF1 完成后重新启动 WF2
 
-## 6. A0 的状态写入（K9）
+## 6. A0 的状态写入
 
 Workflow 只返回 `stateAfterSuggested`；**A0 通过操作技能写全局状态**：
 
@@ -134,7 +134,7 @@ Workflow 只返回 `stateAfterSuggested`；**A0 通过操作技能写全局状�
 - 登记 `stale[]` / `human_edits[]` / `blocked_reasons[]`
 - 门禁结论由 `cac-gate` 写 `approvals`
 
-### 迁移前重跑校验（§12.4 第 6 条）
+### 迁移前重跑校验
 
 不复用上一次的 `checks[]`：
 

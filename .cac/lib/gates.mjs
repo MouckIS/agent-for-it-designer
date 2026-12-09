@@ -1,7 +1,7 @@
 /**
  * 门禁阻断项计算与 post_gate 规则（C04 / C10）。
  *
- * §10.1 门禁共同纪律：阻断项必须逐条清零，不是「整体感觉可以」。
+ * 门禁共同纪律：阻断项必须逐条清零，不是「整体感觉可以」。
  * 本模块只**计算**阻断项与待决策项供 A0 展示；写审批记录由 cac-gate 操作技能
  * 调 state.recordGate 完成，且要求真实姓名。插件绝不自动通过门禁。
  */
@@ -18,7 +18,7 @@ import {
   A5_MIN_INDEPENDENT_QUERIES,
 } from './constants.mjs'
 
-/** §6.7 / §10.2：G1 十条阻断项。返回 [{id, text, hit, detail}]。 */
+/** G1 十条阻断项。返回 [{id, text, hit, detail}]。 */
 export function g1Blockers(art) {
   const req = asObject(art['ART-20'])
   const dec = asObject(art['ART-22'])
@@ -67,7 +67,7 @@ export function g1Blockers(art) {
   return items
 }
 
-/** §7.7 / §10.3：G2 四条阻断项。 */
+/** G2 四条阻断项。 */
 export function g2Blockers(art, manifest) {
   const imp = asObject(art['ART-30'])
   const impacts = asArray(imp.impacts)
@@ -91,7 +91,7 @@ export function g2Blockers(art, manifest) {
   return items
 }
 
-/** §10.4：G3 七条前置 + 三条额外前置。 */
+/** G3 七条前置 + 三条额外前置。 */
 export function g3Prerequisites(art, manifest, { verifyResults = null } = {}) {
   const review = asObject(art['ART-50'])
   const design = asObject(art['ART-40'])
@@ -138,7 +138,7 @@ export function g3Prerequisites(art, manifest, { verifyResults = null } = {}) {
 
 /**
  * C04（post_gate）：存在 BLOCKER/HIGH 时 G2 已完成（draft 除外）。
- * §7.5：出现 BLOCKER 仍然进入 G2，不得因为「有 BLOCKER」就不让进 G2。
+ * 出现 BLOCKER 仍然进入 G2，不得因为「有 BLOCKER」就不让进 G2。
  */
 export function checkC04(art, manifest, { runMode = 'draft' } = {}) {
   const impacts = asArray(asObject(art['ART-30']).impacts)
@@ -160,7 +160,7 @@ export function checkC04(art, manifest, { runMode = 'draft' } = {}) {
 
 /**
  * C10（post_gate）：关键人工修改后，对应门禁已重新确认，且 decided_at 晚于修改时间。
- * §1.4 M8：human_edits[] 中 recheck_gate 已过但未重新确认的条数必须为 0。
+ * M8：human_edits[] 中 recheck_gate 已过但未重新确认的条数必须为 0。
  */
 export function checkC10(manifest) {
   const m = asObject(manifest)

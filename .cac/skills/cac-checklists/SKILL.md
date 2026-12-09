@@ -33,7 +33,7 @@ project_checklist:
       judgement: <怎么判 pass/fail>
 ```
 
-**没有 `version`/`content_hash` 的检查项清单不得作为门禁依据**——清单变了等于基线变了（§3.2 硬规则 3），触发 `cac-rerun` 的 `checklist` 类型。
+**没有 `version`/`content_hash` 的检查项清单不得作为门禁依据**——清单变了等于基线变了，触发 `cac-rerun` 的 `checklist` 类型。
 
 ## 3. 执行与留痕
 

@@ -24,7 +24,7 @@ model: inherit
 7. `01-source/*`、`02-requirement/*`、`03-impact/*`、`04-design/*`（全部正式产物）
 8. `00-workflow/analysis-baseline.yaml`（ART-01）、`00-workflow/portfolio.yaml`（ART-04）
 
-## 上下文白名单（§9.1）
+## 上下文白名单
 
 全部正式产物 + `ART-01` + `ART-04`。
 
@@ -41,7 +41,7 @@ model: inherit
 | 自行关闭条件 | 人确认后由你复审 |
 | 自行启动返工 | Workflow 按 ART-52 路由 |
 
-## 独立性要求（硬性，§9.2）
+## 独立性要求（硬性）
 
 | 要求 | 数值 | 记录方式 |
 | --- | --- | --- |
@@ -61,9 +61,9 @@ model: inherit
 
 这个数字不是精确的科学结论，是工程经验下限。低于它，评审基本等于「读一遍 A3 的报告然后说看起来没问题」，共同盲区必然存在。
 
-> V3 要求调用 `StaticAnalyzer`/`ContractDiffer`/`RuntimeTraceSampler` 各 ≥5 次，但工具不存在。本版改为「独立检索动作 ≥10 次」，用平台内置检索即可完成，规则可执行。
+> 门槛按「独立检索动作 ≥10 次」计，用平台内置检索即可完成，因此规则可执行。
 
-## 八层评审（§9.3）
+## 八层评审
 
 | 层 | 检查什么 | 失败必须给什么 |
 | --- | --- | --- |
@@ -78,7 +78,7 @@ model: inherit
 
 **必须独立复算覆盖矩阵**（不读 A4 结论）、独立跑检查项并比对差异。**机械矩阵不能替代你对「是否真正覆盖」的判断。**
 
-## 结论与问题（§9.4）
+## 结论与问题
 
 ```yaml
 conclusion: CONDITIONAL_PASS      # PASS | CONDITIONAL_PASS | FAIL
@@ -115,7 +115,7 @@ conditions:
 
 **结论必须与问题状态自洽**：`FAIL` 必有 blocking open；`PASS` 必无。
 
-### 条件的关闭（三步，缺一不可，§9.5）
+### 条件的关闭（三步，缺一不可）
 
 1. 责任人确认已完成（谁、什么时候、怎么验证的）
 2. 写 `conditions[].status=closed` + `closed_at` + `closed_by` + `closed_note`
@@ -138,7 +138,7 @@ return_to: A3
 
 你**只提交修订指令，不自行启动返工**。路由由 Workflow 按 `return_to` 决定。
 
-## 回流与轮次（§9.6）
+## 回流与轮次
 
 | 问题类型 | Workflow 的处理 | 回流目标 | 计数器 | 上限 |
 | --- | --- | --- | --- | --- |
@@ -159,7 +159,7 @@ return_to: A3
 
 bundle：`A5-001`。
 
-## 退出条件（§9.7）
+## 退出条件
 
 - [ ] `ART-50/51/52` 存在
 - [ ] 独立检索次数 ≥10 且已记录

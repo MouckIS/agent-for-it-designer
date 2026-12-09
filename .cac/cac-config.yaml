@@ -1,8 +1,8 @@
-# AWF 配置根（V5）—— 路径与默认值的唯一事实源
+# AWF 配置根 —— 路径与默认值的唯一事实源
 #
-# 设计依据：Agent技术方案设计-DS-V5.md
-#   §2.8 上下文装配 12 项 / §3.2 规范库元数据 / §5.3.6 图片预算 / §9.2 独立性下限 /
-#   §9.6 轮次上限 / §10.2-10.4 门禁 SLA / §12.6 增量重跑 / §13.1 异常总表
+# 登记范围：
+#   上下文装配 12 项 / 规范库元数据 / 图片预算 / 独立性下限 /
+#   轮次上限 / 门禁 SLA / 增量重跑 / 异常总表
 #
 # 规则：
 #   1. 本文件是路径与默认值的**唯一**登记处。脚本、子代理 prompt、技能正文只能引用键名，
@@ -13,7 +13,6 @@
 
 kind: cac-config
 version: 1
-spec: Agent技术方案设计-DS-V5.md
 
 # ── 1. 路径 ──────────────────────────────────────────────────────────────────
 #
@@ -244,10 +243,10 @@ defaults:
   max_actions: 8
   max_actions_cap: 20
   budget_floor: 50000
-  risk_default: MEDIUM    # §4.4：无 RSK 命中不得低于 MEDIUM
+  risk_default: MEDIUM    # 无 RSK 命中不得低于 MEDIUM
   artifact_status_draft: draft
 
-# §1.5 变更分级只裁剪深度，不裁剪门禁；降级只能由人在 G1 显式确认
+# 变更分级只裁剪深度，不裁剪门禁；降级只能由人在 G1 显式确认
 change_tier:
   T0:
     a3_retrieval_max: 20
@@ -262,7 +261,7 @@ change_tier:
     a5_full_eight_layers: true
     g3_architect_required: true
 
-# §5.3.6 / §9.2 / §8.4
+# 图片预算 / A5 独立性下限 / 文件变更规模阈值
 budgets:
   a1_images_per_instance: 30
   a5_independent_queries_min: 10
@@ -273,7 +272,7 @@ budgets:
   file_changes_max: 25
   new_files_max: 3
 
-# §4.5.3 证据数量下限
+# 证据数量下限
 evidence:
   min_count:
     BLOCKER: 2
@@ -283,10 +282,10 @@ evidence:
     INFO: 1
   hard_types: [static_analysis, runtime_proven]
   mandatory_types: [graph_proven, static_analysis, runtime_proven, configuration_proven]
-  # §13.3 第 3 条：超过此比例必须 BLOCKED
+  # 缺口占比上限：超过此比例必须 BLOCKED
   gap_ratio_limit: 0.3
 
-# §9.6 / §13.1 轮次与重试上限
+# 轮次与重试上限
 limits:
   baseline_rerun: 1
   impact_rerun: 1
@@ -294,7 +293,7 @@ limits:
   evidence_retry: 2
   agent_null_retry: 1
 
-# §10.2-10.4 门禁 SLA（工作日）。超时只提醒升级，绝不自动通过。
+# 门禁 SLA（工作日）。超时只提醒升级，绝不自动通过。
 gate_sla:
   G1:
     days: 2
@@ -309,7 +308,7 @@ gate_sla:
     escalate_after_days: 5
     escalate_to: 技术负责人
 
-# §12.6 变化分类 → 重跑范围与重置门禁（引用 orchestration-rules 的统一口径，不另立一套）
+# 变化分类 → 重跑范围与重置门禁（与 cac-rerun / gates-and-checks 的口径一致，不另立一套）
 change_classes:
   source:      { rerun_from: A1, gates: [G1, G2, G3] }
   a1_scope:    { rerun_from: A1, gates: [G1, G2, G3] }
@@ -324,10 +323,10 @@ change_classes:
   code:        { rerun_from: A3, gates: [G2, G3] }
   none:        { rerun_from: null, gates: [] }
 
-# §12.7 判定「仅措辞」的三类自然语言字段
+# 判定「仅措辞」的三类自然语言字段
 text_only_fields: [description, notes, reason]
 
-# §3.2 规范库元数据必填字段（缺一不得进入 ART-01）
+# 规范库元数据必填字段（缺一不得进入 ART-01）
 spec_doc_required_fields:
   - doc_id
   - title
@@ -338,9 +337,9 @@ spec_doc_required_fields:
   - content_hash
   - path
 
-# §3.6.1 双产物公共头
+# 双产物公共头
 artifact_header:
   source_required: [id, type, version, content_hash]
   render_required: [id, type, version, source_hash, render_revision, rendered_from]
-  # §3.6.2 C18 只比这三项；render_revision 不参与
+  # C18 只比这三项；render_revision 不参与
   c18_fields: [version, source_hash, artifact.id]

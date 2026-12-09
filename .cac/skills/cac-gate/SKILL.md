@@ -57,7 +57,7 @@ node .cac/lib/verify.mjs --us <US-ID> --stage A3
 | BLOCKER 逐条 | 必须三选一：`accepted`（带 `mitigation`）/ `fixed` / `rejected`（说明为何 RSK 命中但实际不成立） |
 | 必须确认的六项 | 影响面完整性、风险分级、`mandatory` 真必改、`potential` 不改理由、缺口接受、跨 US 排期 |
 
-**`BLOCKER` 不阻断进门禁**——它的处置权就在 G2。V3 规定「有未决 BLOCKER 不得进 `WAITING_G2`」同时规定「BLOCKER 必须由 G2 裁决」，两条互相否定，高风险 US 只能永久卡死。
+**`BLOCKER` 不阻断进门禁**——它的处置权就在 G2。「有未决 BLOCKER 不得进 `WAITING_G2`」与「BLOCKER 必须由 G2 裁决」不能同时成立，否则两条互相否定，高风险 US 只能永久卡死。
 
 ### G3 设计交付确认
 

@@ -16,7 +16,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const SUITES = [
   { name: 'adapter', file: 'adapter.test.mjs', what: 'C01–C20 正负例、状态迁移、门禁纪律' },
   { name: 'e2e', file: 'e2e.test.mjs', what: '读盘链路、规范化哈希、ART-43 机械写入' },
-  { name: 'workflow', file: 'workflow.test.mjs', what: '编排约束静态断言（K2–K9、D-14/D-15）' },
+  { name: 'workflow', file: 'workflow.test.mjs', what: '编排约束静态断言（双 Workflow、交接与返工边界）' },
   { name: 'structure', file: 'structure.test.mjs', what: '资产齐全性、唯一事实源、职责边界' },
 ]
 

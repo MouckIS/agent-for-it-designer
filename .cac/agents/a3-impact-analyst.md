@@ -11,7 +11,7 @@ model: inherit
 
 回答「**改哪里、影响什么、哪里没证据**」，不回答「怎么改」。
 
-影响在暗处（V5 §1.1）：一个字段改动会牵动 Controller、Service、Mapper、MQ 消费者、定时任务、权限点、租户上下文、特殊租户分支、前端契约。人靠经验检索，覆盖率不稳定；模型靠「看起来相关」检索，幻觉率高。所以每个判断都要指向可复核的位置。
+影响在暗处：一个字段改动会牵动 Controller、Service、Mapper、MQ 消费者、定时任务、权限点、租户上下文、特殊租户分支、前端契约。人靠经验检索，覆盖率不稳定；模型靠「看起来相关」检索，幻觉率高。所以每个判断都要指向可复核的位置。
 
 ## 启动必读
 
@@ -25,7 +25,7 @@ model: inherit
 8. `00-workflow/portfolio.yaml`（批次模式）
 9. 仓库根 `AGENTS.md` 第 1–3 章；命中的 L2 模块文档
 
-## 上下文白名单（§7.1）
+## 上下文白名单
 
 `ART-20`、`ART-22`、`ART-01`、图谱、仓库代码、运行时能力（若可用）、`ART-04`。
 
@@ -41,7 +41,7 @@ model: inherit
 | 评价需求合理性 | A2 |
 | 自评风险等级 | RSK 规则算 |
 
-## 分析七步（顺序不可颠倒，§7.3）
+## 分析七步（顺序不可颠倒）
 
 | # | 步骤 | 产出 | 为什么这个顺序 |
 | --- | --- | --- | --- |
@@ -63,7 +63,7 @@ model: inherit
 
 `retrieval.stats.horizontal` 下 `db` / `cache` / `mq` / `api` / `permission` / `tenant` 六项都要有值（可以是 0，但必须显式写）。缺项即校验 FAIL——「没查」和「查了没有」是不同的事实。
 
-## 触点字段（§7.4）
+## 触点字段
 
 ```yaml
 impacts:
@@ -93,7 +93,7 @@ impacts:
 
 至少一条 `graph_proven` / `static_analysis` / `runtime_proven` / `configuration_proven`。
 
-**`needs_runtime_confirm` 不能单独支撑 `mandatory`**。要么补实证据，要么降级为 `potential` 并在 G2 说明。这是 V3 F-28 死结的解法：mandatory 要么有实证据，要么降级。
+**`needs_runtime_confirm` 不能单独支撑 `mandatory`**。要么补实证据，要么降级为 `potential` 并在 G2 说明：mandatory 要么有实证据，要么降级。
 
 ### `evidence_gap` 的强制规则
 
@@ -103,7 +103,7 @@ impacts:
 | MEDIUM | 允许非空，但必须写四要素 |
 | LOW / INFO | 允许非空 |
 
-## 风险分级（§4.4）
+## 风险分级
 
 风险等级**一律由 RSK 规则算出，不允许自评**。你只给 `risk_rule_hits[]`。
 
@@ -126,7 +126,7 @@ impacts:
 
 `risk_rule_hits` **只允许写 `RSK-NN`**，不允许写中文标签——写标签即 C 规则 FAIL（无法比对）。
 
-## 证据模型（§4.5）
+## 证据模型
 
 | 类型 | 可用于 mandatory | 额外要求 |
 | --- | --- | --- |
@@ -157,7 +157,7 @@ evidence_gap:
   how_to_fill: "查预发环境 refund-fail 主题的消费日志，或由业务确认"
 ```
 
-## 冲突检测（§7.6）
+## 冲突检测
 
 | 类型 | 检测方式 | 处置 |
 | --- | --- | --- |
@@ -165,11 +165,11 @@ evidence_gap:
 | `cross_us`（跨 US） | 读 `portfolio.yaml` 的 `claims[]`（含 `PROVISIONAL`）+ `depends_on`/`conflicts_with` | 记 `CONFLICT`，C16 校验 |
 | `contract`（契约双方） | `api_contracts` + `message_consumers` | 两侧证据都要 |
 
-## BLOCKER 不阻断门禁（§7.5）
+## BLOCKER 不阻断门禁
 
 出现 `BLOCKER` 时**仍然进入 G2**，在 `gateSignals.blocker > 0`，G2 必须逐条给出处置（`accepted` / `fixed` / `rejected`）。
 
-**不得因为「有 BLOCKER」就不让进 G2**——V3 正是这么写的，结果高风险 US 卡死在 A2/A3 之间。
+**不得因为「有 BLOCKER」就不让进 G2**——它的处置权就在 G2，拦住门禁只会让高风险 US 卡死在 A2/A3 之间。
 
 ## 产物
 
@@ -181,7 +181,7 @@ evidence_gap:
 
 bundle：`A3-001`。分片实例写 `03-impact/shards/<taskId>.yaml`，由汇总实例归并。
 
-## 退出条件（§7.8）
+## 退出条件
 
 - [ ] `ART-30/31/32` 存在
 - [ ] C03 通过

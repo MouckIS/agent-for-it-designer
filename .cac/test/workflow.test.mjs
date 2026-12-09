@@ -1,13 +1,13 @@
 /**
  * Workflow 脚本的结构自测。
  *
- * Workflow 在运行时没有文件系统、不能阻塞等人、不能嵌套（§2.1），所以它不能直接跑本仓库的文件。
+ * Workflow 在运行时没有文件系统、不能阻塞等人、不能嵌套，所以它不能直接跑本仓库的文件。
  * 这里只做静态结构断言：
- *   1. 两个业务 Workflow，不多不少（K2）
+ *   1. 两个业务 Workflow，不多不少
  *   2. meta 形状合法
- *   3. 脚本里没有任何「写文件 / 读文件 / 等人」的 API 调用（K3/K4）
- *   4. 状态路由键集合与 constants 的 17 状态一致（§12.1 第 4 条：比对集合，不是测一次顺利执行）
- *   5. WF2 不出现「嵌套 WF1」或「子代理派子代理」的写法（D-15 / K5）
+ *   3. 脚本里没有任何「写文件 / 读文件 / 等人」的 API 调用
+ *   4. 状态路由键集合与 constants 的 17 状态一致（比对集合，不是测一次顺利执行）
+ *   5. WF2 不出现「嵌套 WF1」或「子代理派子代理」的写法
  *
  * 运行：node .cac/test/workflow.test.mjs
  */
@@ -41,7 +41,7 @@ const sources = Object.fromEntries(files.map((f) => [f, readFileSync(join(WF_DIR
 
 process.stdout.write('\n编排约束\n')
 
-test('只有 WF1、WF2 两个业务 Workflow（K2）', () => {
+test('只有 WF1、WF2 两个业务 Workflow', () => {
   assert.deepEqual(files, ['wf1-requirement.js', 'wf2-design.js'])
 })
 
@@ -55,7 +55,7 @@ test('每个脚本都有合法 meta', () => {
   }
 })
 
-test('Workflow 不写文件、不读文件（K3：文件操作交给确定性适配器）', () => {
+test('Workflow 不写文件、不读文件（文件操作交给确定性适配器）', () => {
   const FORBIDDEN = [
     /\bwriteFileSync\b/,
     /\breadFileSync\b/,
@@ -73,7 +73,7 @@ test('Workflow 不写文件、不读文件（K3：文件操作交给确定性适
   }
 })
 
-test('Workflow 不阻塞等人（K4：澄清/门禁/异常都是停点）', () => {
+test('Workflow 不阻塞等人（澄清/门禁/异常都是停点）', () => {
   const FORBIDDEN = [/\bawait\s+prompt\b/, /\breadline\b/, /\bsetTimeout\b/, /\bsleep\(/, /\bwhile\s*\(\s*true\s*\)/]
   for (const [name, src] of Object.entries(sources)) {
     for (const re of FORBIDDEN) {
@@ -82,7 +82,7 @@ test('Workflow 不阻塞等人（K4：澄清/门禁/异常都是停点）', () =
   }
 })
 
-test('Workflow 不嵌套 Workflow、不自发网络请求（§2.1）', () => {
+test('Workflow 不嵌套 Workflow、不自发网络请求', () => {
   for (const [name, src] of Object.entries(sources)) {
     assert.doesNotMatch(src, /\bworkflow\s*\(/, `${name} 不得嵌套调用 workflow()`)
     assert.doesNotMatch(src, /\bfetch\s*\(/, `${name} 不得自发网络请求`)
@@ -97,7 +97,7 @@ test('校验一律经确定性适配器，不在脚本里手写 C 规则判定�
   }
 })
 
-test('子代理不得再派发（K5）：脚本里没有 agent() 包 agent()', () => {
+test('子代理不得再派发：脚本里没有 agent() 包 agent()', () => {
   for (const [name, src] of Object.entries(sources)) {
     // 允许 parallel(map(() => agent(...))) 与循环里的 agent(...)；不允许 agent(...) 的参数里再出现 agent(
     const nested = /agent\(\s*[^)]*agent\(/s.exec(src)
@@ -105,7 +105,7 @@ test('子代理不得再派发（K5）：脚本里没有 agent() 包 agent()', (
   }
 })
 
-test('WF2 不嵌套 WF1、也不让 A5 直接调 A1/A2（D-15）', () => {
+test('WF2 不嵌套 WF1、也不让 A5 直接调 A1/A2', () => {
   const wf2 = sources['wf2-design.js']
   assert.doesNotMatch(wf2, /awf-wf1/, 'WF2 不得调用 WF1')
   assert.match(wf2, /RETURN_TO_WF1/, 'WF2 需求返工必须输出 RETURN_TO_WF1 交接包')
@@ -116,20 +116,20 @@ test('WF2 不嵌套 WF1、也不让 A5 直接调 A1/A2（D-15）', () => {
   assert.doesNotMatch(a5Scope[1], /0[1-4]-/, 'A5 不得写 01–04 阶段产物')
 })
 
-test('WF1 不做代码影响与技术设计（§2.5 边界）', () => {
+test('WF1 不做代码影响与技术设计（WF1 边界）', () => {
   const wf1 = sources['wf1-requirement.js']
   assert.doesNotMatch(wf1, /stage: 'A[345]'/, 'WF1 只调度 A1/A2')
   assert.doesNotMatch(wf1, /03-impact|04-design|05-review/, 'WF1 不得写后段产物')
 })
 
-test('BLOCKER 不阻断进入 G2（§10.3，修正 V3 F-02）', () => {
+test('BLOCKER 不阻断进入 G2（处置权就在 G2）', () => {
   const wf2 = sources['wf2-design.js']
   // 不得出现「有 BLOCKER 就不进 G2」的守卫
   assert.doesNotMatch(wf2, /blocker\s*>\s*0\s*\)\s*return/, '不得因 BLOCKER 存在而提前返回')
   assert.match(wf2, /BLOCKER 不阻断进门禁|处置权就在 G2/, '应显式说明 BLOCKER 仍进 G2')
 })
 
-test('每个停点都给出 stateAfterSuggested 与 next（§2.2 K4 可恢复）', () => {
+test('每个停点都给出 stateAfterSuggested 与 next（可恢复）', () => {
   for (const [name, src] of Object.entries(sources)) {
     const stops = src.match(/stop: '[A-Z_0-9]+'/g) ?? []
     assert.ok(stops.length > 0, `${name} 应有停点`)
@@ -138,7 +138,7 @@ test('每个停点都给出 stateAfterSuggested 与 next（§2.2 K4 可恢复）
   }
 })
 
-test('run_mode 无默认值：缺失即拒绝启动（§0.3 / §14.4）', () => {
+test('run_mode 无默认值：缺失即拒绝启动', () => {
   for (const [name, src] of Object.entries(sources)) {
     assert.match(src, /run_mode 必须显式给出/, `${name} 必须拒绝缺失的 run_mode`)
     // 只检查 RUN_MODE 的赋值语句本身：白名单校验 + 缺失即 return，不得有兜底默认值
@@ -149,14 +149,14 @@ test('run_mode 无默认值：缺失即拒绝启动（§0.3 / §14.4）', () => 
   }
 })
 
-test('null 返回按未产出处理并重试一次（K7）', () => {
+test('null 返回按未产出处理并重试一次', () => {
   for (const [name, src] of Object.entries(sources)) {
     assert.match(src, /retry/, `${name} 必须对空返回重试`)
     assert.match(src, /连续两次返回空|连续返回空/, `${name} 必须说明两次都空的处置`)
   }
 })
 
-test('动作上限与预算地板（K8 / §13.1 第 13 项）', () => {
+test('动作上限与预算地板', () => {
   for (const [name, src] of Object.entries(sources)) {
     assert.match(src, /MAX_ACTIONS/, `${name} 必须有动作上限`)
     assert.match(src, /20/, `${name} 的上限不得超过 20`)
@@ -165,40 +165,40 @@ test('动作上限与预算地板（K8 / §13.1 第 13 项）', () => {
   assert.match(wf2, /MIN_BUDGET_LEFT/, 'WF2 必须有预算地板')
 })
 
-test('返工轮次有上限，超限升级给人而不是再试一次（§9.6）', () => {
+test('返工轮次有上限，超限升级给人而不是再试一次', () => {
   const wf2 = sources['wf2-design.js']
   assert.match(wf2, /revision_round: 2/, '设计返工上限 2 轮')
   assert.match(wf2, /DISPUTE/, '超限必须写争议报告')
   assert.match(wf2, /升级给人/, '超限是升级给人，不是再试一次')
 })
 
-test('跨 Workflow 交接包字段齐全（§2.7）', () => {
+test('跨 Workflow 交接包字段齐全', () => {
   const wf2 = sources['wf2-design.js']
   for (const field of ['handoff_id', 'us_id', 'source_run_id', 'input_bundle_refs', 'reason', 'return_to', 'revision_refs', 'invalidated_artifacts', 'required_human_decisions']) {
     assert.match(wf2, new RegExp(`\\b${field}\\b`), `交接包缺 ${field}`)
   }
 })
 
-test('A5 独立性下限写进派发 prompt（§9.2）', () => {
+test('A5 独立性下限写进派发 prompt', () => {
   const wf2 = sources['wf2-design.js']
   assert.match(wf2, /独立检索 ≥10 次/, 'A5 独立检索下限 10 次')
   assert.match(wf2, /不得复用 A3 的检索结果/, '不得复用 A3')
 })
 
-test('A4 不自算 ART-43（§8.8 要求 2 / D-14）', () => {
+test('A4 不自算 ART-43', () => {
   const wf2 = sources['wf2-design.js']
   assert.match(wf2, /不自行计算或声明/, 'A4 不得自算覆盖矩阵')
   assert.match(wf2, /--write-coverage/, '矩阵由适配器机械写入')
 })
 
-test('A1 图片预算与分片（§5.3.6：单实例 30 张，WF1 拆分不重叠集合）', () => {
+test('A1 图片预算与分片（单实例 30 张，WF1 拆分不重叠集合）', () => {
   const wf1 = sources['wf1-requirement.js']
   assert.match(wf1, /30/, 'A1 单实例读图上限 30 张')
   assert.match(wf1, /分片/, '超过上限由 WF1 拆分')
   assert.match(wf1, /不得声称「下一轮再读」|不得声称/, 'A1 不得自行续派')
 })
 
-test('17 状态在脚本中出现的迁移目标都在状态集内（§12.1 第 4 条）', () => {
+test('17 状态在脚本中出现的迁移目标都在状态集内', () => {
   const allowed = new Set(STATES)
   const orch = new Set(Object.values(STATE_TO_ORCHESTRATION))
   for (const [name, src] of Object.entries(sources)) {
@@ -211,7 +211,7 @@ test('17 状态在脚本中出现的迁移目标都在状态集内（§12.1 第 
   }
 })
 
-test('两层状态只在 COMPLETED / BLOCKED 上同名同义，其余不得重名（§0.2 / §12.2）', () => {
+test('两层状态只在 COMPLETED / BLOCKED 上同名同义，其余不得重名', () => {
   const orchValues = new Set(Object.values(STATE_TO_ORCHESTRATION))
   const overlap = STATES.filter((s) => orchValues.has(s)).sort()
   // 规范里这两层在 COMPLETED 与 BLOCKED 上取同一个名字、表达同一件事，属设计如此；
@@ -222,7 +222,7 @@ test('两层状态只在 COMPLETED / BLOCKED 上同名同义，其余不得重�
   assert.equal(STATE_TO_ORCHESTRATION.BLOCKED, 'BLOCKED')
 })
 
-test('产物状态与流程状态不混用：draft/final 只出现在 run_mode 与 artifact.status（§0.2）', () => {
+test('产物状态与流程状态不混用：draft/final 只出现在 run_mode 与 artifact.status', () => {
   for (const [name, src] of Object.entries(sources)) {
     // 不得把 draft/final 当作 17 状态写进 status / stateAfterSuggested
     for (const m of src.matchAll(/state(?:AfterSuggested)?: '([A-Za-z_]+)'/g)) {

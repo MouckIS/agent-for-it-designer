@@ -84,7 +84,7 @@ external_refs:
 
 ### 字段纪律
 
-- `text` 逐字照录，`description` 客观描述，**两者必须分开**（§5.3.3）
+- `text` 逐字照录，`description` 客观描述，**两者必须分开**
 - `confidence=low` 的识读卡不得被 A2 直接作为 `explicit` 来源
 - 图内后端信号必须被某个 `backend`/`shared` 块引用（否则 C13 FAIL）
 - `scope=frontend|out_of_scope` 必须在 `excluded[]` 有理由

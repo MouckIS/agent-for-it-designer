@@ -2,14 +2,14 @@
  * 小工具：类型守卫与集合辅助。
  *
  * 抽出来是因为 checks.mjs 与 gates.mjs 都要用，而两者都不该各自定义一份「什么算非空字符串」
- * —— 判定口径漂移正是 V5 §16.1 D-04 要防的事。
+ * —— 抽成一份正是为了防「判定口径漂移」。
  */
 
 export const asArray = (v) => (Array.isArray(v) ? v : [])
 export const asObject = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
 export const isNonEmptyString = (v) => typeof v === 'string' && v.trim() !== ''
 
-/** 稳定排序（按 id 字典序），用于机械归集（§2.10 deterministic_collect）。 */
+/** 稳定排序（按 id 字典序），用于机械归集（deterministic_collect）。 */
 export function sortById(list) {
   return [...asArray(list)].sort((a, b) => String(a?.id ?? '').localeCompare(String(b?.id ?? '')))
 }
@@ -44,7 +44,7 @@ export function groupBy(list, keyFn) {
   return map
 }
 
-/** 工作日差（门禁 SLA 用，§10.2/10.3/10.4）。超期只提醒升级，绝不自动通过。 */
+/** 工作日差（门禁 SLA 用）。超期只提醒升级，绝不自动通过。 */
 export function workdaysBetween(fromIso, toIso) {
   const from = new Date(fromIso)
   const to = new Date(toIso)

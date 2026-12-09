@@ -1,7 +1,7 @@
 /**
  * 结构一致性自测：锁住「唯一事实源」不被复制成第二份。
  *
- * V5 反复强调的事实源纪律（§2.2 K9、§12.1 第 3 条、§16.1 D-03/D-04）：
+ * 本工作流反复强调的事实源纪律：
  *   - 状态集、C 规则、产物路径只能有一处定义
  *   - 文档与技能只能引用，不能复写
  *
@@ -138,7 +138,7 @@ test('子代理 tools 不含写业务代码的危险组合（只允许文档写�
 process.stdout.write('\n唯一事实源纪律\n')
 
 test('列出全部 17 状态的文档必须指向 constants.mjs（允许路由表，禁止第二份定义）', () => {
-  // §12.1 第 4 条要求「WF1/WF2 的路由合计覆盖这 17 个状态」，所以路由表必须列全。
+  // 「WF1/WF2 的路由合计覆盖这 17 个状态」是硬要求，所以路由表必须列全。
   // 禁止的不是「列出状态名」，而是「把状态集当成自己的事实源」——因此列出全表的文件
   // 必须显式声明 constants.mjs 才是唯一事实源。
   const offenders = []
@@ -152,7 +152,7 @@ test('列出全部 17 状态的文档必须指向 constants.mjs（允许路由�
   assert.deepEqual(offenders, [], `这些文件列全 17 状态却未声明 constants.mjs 为事实源：${offenders.join(', ')}`)
 })
 
-test('Workflow 路由合计覆盖 17 状态（§12.1 第 4 条：比对集合，不是测一次顺利执行）', () => {
+test('Workflow 路由合计覆盖 17 状态（比对集合，不是测一次顺利执行）', () => {
   const wf = ['workflows/wf1-requirement.js', 'workflows/wf2-design.js']
     .map((f) => readFileSync(join(ROOT, f), 'utf8'))
     .join('\n')
@@ -388,7 +388,7 @@ test('engines 声明了 claude-code 版本范围', () => {
 })
 
 test('六个操作技能带 disable-model-invocation: true', () => {
-  // 这是 P6 的机制保障：模型不能自行触发门禁与全局状态写入
+  // 这是 P6（人工最终决策）的机制保障：模型不能自行触发门禁与全局状态写入
   for (const op of ['cac-start', 'cac-run', 'cac-gate', 'cac-status', 'cac-rerun', 'cac-batch']) {
     const front = frontmatterOf(join(ROOT, 'skills', op, 'SKILL.md'))
     assert.match(front, /^disable-model-invocation: true$/m, `${op} 缺 disable-model-invocation: true`)

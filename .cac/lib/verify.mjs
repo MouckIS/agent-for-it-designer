@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * AWF（V5）确定性校验适配器 CLI。
+ * AWF 确定性校验适配器 CLI。
  *
- * 这是 §2.1 表格里的「确定性校验适配器」：读文件、校验 Schema/C 规则、计算 hash，
- * 返回结构化结果。它不是 Agent，不做专业推理，不自行批准或改变全局流程（§2.9）。
+ * 这是工作流的「确定性校验适配器」：读文件、校验 Schema/C 规则、计算 hash，
+ * 返回结构化结果。它不是 Agent，不做专业推理，不自行批准或改变全局流程。
  *
  * 用法：
  *   node .cac/lib/verify.mjs --us US-2026-001 --stage A3 [--root docs/awf]
@@ -14,7 +14,7 @@
  * 输出：VERIFY_SCHEMA JSON（passed / checks / failures / pendingHuman / stateAfterSuggested=null）
  * 退出码：0 = 机械校验全通过；1 = 有规则 FAIL；2 = 参数或输入错误（产物不可读）。
  *
- * 纪律（§4.6.3）：
+ * 纪律：
  *   - 判不了 → 进 pendingHuman，不默认通过
  *   - 空集通过 → vacuous: true，报告里标注「空集通过」
  *   - 状态迁移不由本工具决定，stateAfterSuggested 恒为 null
@@ -23,7 +23,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 
 import { dump as dumpYaml, parse as parseYaml } from './yaml.mjs'
-import { ARTIFACTS, STATES, checksForStage, CHECKS } from './constants.mjs'
+import { ARTIFACTS, STATES, checksForStage, CHECKS, STAGE_PRE_GATE } from './constants.mjs'
 import { buildCoverage, loadUs, verifyStage } from './checks.mjs'
 import { contentHashOf, readYaml } from './artifacts.mjs'
 
@@ -47,7 +47,7 @@ const argv = process.argv.slice(2)
 const args = parseArgs(argv)
 
 if (args.help || argv.length === 0) {
-  process.stdout.write(`AWF 确定性校验适配器（V5）
+  process.stdout.write(`AWF 确定性校验适配器
 
   --us <US-ID>          必填
   --root <dir>          产物根，默认 docs/awf
@@ -69,7 +69,10 @@ if (args['list-checks']) {
     id,
     strength: spec.strength,
     timing: spec.timing,
-    stages: spec.stages.join(','),
+    stages: Object.entries(STAGE_PRE_GATE)
+      .filter(([, ids]) => ids.includes(id))
+      .map(([stage]) => stage)
+      .join(','),
     name: spec.name,
   }))
   process.stdout.write(`${JSON.stringify(rows, null, 2)}\n`)
@@ -145,7 +148,7 @@ try {
         },
         rows: coverage.rows,
       }
-      // §3.6.1：content_hash 覆盖整个文件（头 + rows），不只是公共头
+      // content_hash 覆盖整个文件（头 + rows），不只是公共头
       next.artifact.content_hash = contentHashOf(next)
       writeFileSync(paths['ART-43'], dumpYaml(next), 'utf8')
       process.stdout.write(`${JSON.stringify({ written: paths['ART-43'], rows: coverage.rows.length }, null, 2)}\n`)
@@ -196,7 +199,7 @@ try {
   process.exit(2)
 }
 
-/** §3.2 三条硬规则 + §13.1 第 6/17 项：基线有效性（单一定义）。 */
+/** 基线有效性（单一定义）：六项齐全 + commit 形态 + 图谱滞后 + 工作树 head==base + baseline_id 一致。 */
 function evaluateBaseline(baseline, manifest) {
   const failures = []
   for (const field of ['repository', 'knowledge_graph', 'platform_context', 'documentation', 'skills', 'runtime_channels']) {

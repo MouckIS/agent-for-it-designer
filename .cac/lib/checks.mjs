@@ -1,10 +1,10 @@
 /**
- * C01–C20 规则引擎（§4.2 / §4.3 / §4.6）。
+ * C01–C20 规则引擎。
  *
- * 这是 V5 要求的「确定性校验适配器」：只做存在性、集合包含、相等比较、ID 引用闭合
- * 这一类机械判定（§0.4「机械可判定」）。它不做任何语义推理，也不批准任何事。
+ * 这是工作流的「确定性校验适配器」：只做存在性、集合包含、相等比较、ID 引用闭合
+ * 这一类机械判定。它不做任何语义推理，也不批准任何事。
  *
- * 三条不可退让的纪律（§4.3 / §4.6.3）：
+ * 三条不可退让的纪律：
  *   1. 字段缺失 → FAIL，报「字段缺失」，不猜。
  *   2. 判不了 → 强度降为 C，进 pendingHuman，在门禁里要求审批人逐条给结论；绝不默认通过。
  *   3. 数据集为空 → PASS 但记 vacuous: true，避免「没检查」被读成「检查通过」。
@@ -46,7 +46,7 @@ import {
 /** 单条检查结果：{ id, passed, strength, vacuous?, failures[], pendingHuman[], evidence? } */
 function result(id, { passed = true, failures = [], pendingHuman = [], vacuous = false, evidence = null }) {
   const spec = CHECKS[id]
-  if (!spec) throw new Error(`未登记的 C 规则 ${id}：新增规则必须先在 constants.mjs 登记（§4.2 编号接续）`)
+  if (!spec) throw new Error(`未登记的 C 规则 ${id}：新增规则必须先在 constants.mjs 登记（编号接续）`)
   return { id, name: spec.name, strength: spec.strength, timing: spec.timing, passed: passed && failures.length === 0, failures, pendingHuman, vacuous, evidence }
 }
 
@@ -80,7 +80,7 @@ function indexById(list) {
   return map
 }
 
-/** §0.4 引用闭合：收集形如 *_ref / *_refs / rule_ids / references / impact_refs 的引用字段。 */
+/** 引用闭合：收集形如 *_ref / *_refs / rule_ids / references / impact_refs 的引用字段。 */
 export const REF_KEY_RE = /(?:_refs?|_ids|references)$/
 
 function collectRefs(value, path = '', out = []) {
@@ -103,7 +103,7 @@ function collectRefs(value, path = '', out = []) {
   return out
 }
 
-// ── A1：需求获取（§5）─────────────────────────────────────────────────────────
+// ── A1：需求获取 ──────────────────────────────────────────────────────────────
 
 /** C13：内容块归属与图内后端信号（强度 B）。 */
 export function checkC13(art) {
@@ -152,7 +152,7 @@ export function checkC13(art) {
     const viaBlock = backendBlockRefs.has(asset.id)
     if (!viaCard && !viaBlock) {
       failures.push(
-        `${asset.id} 含 backend_signals（${signals.slice(0, 3).join(' / ')}）但没有任何 backend/shared 内容块引用它：图内后端信号必须单独成块，不得因整图判前端而丢失（§5.3.5）`,
+        `${asset.id} 含 backend_signals（${signals.slice(0, 3).join(' / ')}）但没有任何 backend/shared 内容块引用它：图内后端信号必须单独成块，不得因整图判前端而丢失`,
       )
     }
   }
@@ -191,7 +191,7 @@ export function checkC14(art, { usRoot = '' } = {}) {
       continue
     }
     if (usRoot) {
-      // §5.3.2 的示例写成 01-source/assets/x.png；也接受相对 01-source 的 assets/x.png。
+      // 模板里写成 01-source/assets/x.png；也接受相对 01-source 的 assets/x.png。
       const rel = asset.path.startsWith('01-source/') ? asset.path : `01-source/${asset.path}`
       if (!existsNonEmpty(`${usRoot}/${rel}`)) failures.push(`${id} 的 path 不存在或为空：${asset.path}`)
     }
@@ -204,7 +204,7 @@ export function checkC14(art, { usRoot = '' } = {}) {
       if (field === 'confidence') {
         if (!CONFIDENCE.includes(asset.confidence)) failures.push(`${id} 缺 confidence 或取值非法`)
       } else if (!isNonEmptyString(asset[field])) {
-        failures.push(`${id} 缺 ${field}：text 必须逐字照录，description 必须客观描述，两者不可合并（§5.3.3）`)
+        failures.push(`${id} 缺 ${field}：text 必须逐字照录，description 必须客观描述，两者不可合并`)
       }
     }
     if (asset.parse_status !== 'parsed') {
@@ -213,7 +213,7 @@ export function checkC14(art, { usRoot = '' } = {}) {
       if (!hasGap) failures.push(`${id} parse_status=${asset.parse_status} 但未在 gaps[] 登记对应缺口`)
     }
     if (asset.confidence === 'low') {
-      // §5.3.4：low 的识读卡不得被 A2 直接当 explicit 来源 —— 机械只能标记，由 A2/A5 遵守。
+      // low 的识读卡不得被 A2 直接当 explicit 来源 —— 机械只能标记，由 A2/A5 遵守。
       failures.push(`${id} confidence=low：其内容不得被 A2 直接作为 explicit 来源，只能作 inferred 且 confirmation_required=true`)
     }
   }
@@ -221,7 +221,7 @@ export function checkC14(art, { usRoot = '' } = {}) {
   return result('C14', { passed: failures.length === 0, failures, vacuous: assets.length === 0 })
 }
 
-// ── A2：需求澄清（§6）────────────────────────────────────────────────────────
+// ── A2：需求澄清 ─────────────────────────────────────────────────────────────
 
 /** C01：每条非 rejected 规则都被某个 AC 覆盖。 */
 export function checkC01(art) {
@@ -264,11 +264,11 @@ export function checkC02(art) {
         failures.push(`${rule.id} 是 inferred + confirmation_required=true 却 decision_status=confirmed，且没有 DEC 或 human 来源`)
       }
     }
-    // §6.3 硬规则 1：existing 只能配 behavior_change=NO
+    // 硬规则 1：existing 只能配 behavior_change=NO
     if (source.type === 'existing' && rule.behavior_change !== 'NO') {
       failures.push(`${rule.id} source.type=existing 只能用于「现状如此、本次不改」，behavior_change 必须为 NO（当前 ${rule.behavior_change}）`)
     }
-    // §6.3 硬规则 3：behavior_change 是三值枚举，不许写布尔
+    // 硬规则 3：behavior_change 是三值枚举，不许写布尔
     if (!BEHAVIOR_CHANGE.includes(rule.behavior_change)) {
       failures.push(`${rule.id} 的 behavior_change 必须是 YES/NO/UNKNOWN，不允许布尔值（当前 ${JSON.stringify(rule.behavior_change)}）`)
     } else if (rule.behavior_change === 'UNKNOWN' && rule.confirmation_required !== true) {
@@ -277,11 +277,11 @@ export function checkC02(art) {
     if (rule.behavior_change === undefined || rule.behavior_change === null) {
       failures.push(`${rule.id} 缺 behavior_change`)
     }
-    // §6.3 硬规则 2 的配套：confirmed 必须是合法枚举
+    // 硬规则 2 的配套：confirmed 必须是合法枚举
     if (rule.decision_status !== undefined && !DECISION_STATUS.includes(rule.decision_status)) {
       failures.push(`${rule.id} 的 decision_status 非法（取值 ${DECISION_STATUS.join('/')}）`)
     }
-    // §6.3 硬规则 4：confidence=low 不得进 G1 的通过结论
+    // 硬规则 4：confidence=low 不得进 G1 的通过结论
     if (rule.confidence === 'low' && rule.decision_status === 'confirmed') {
       failures.push(`${rule.id} confidence=low 不得为 confirmed：必须转成 OQ 或 DEC 待定项`)
     }
@@ -289,7 +289,7 @@ export function checkC02(art) {
   return result('C02', { passed: failures.length === 0, failures, vacuous: asArray(req.rules).length === 0 })
 }
 
-/** §6.4：存量行为必须与需求分离（不是 C 规则编号，但属 A2 退出条件，挂在 C01/C02 同一轮校验里报告）。 */
+/** 存量行为必须与需求分离（不是 C 规则编号，但属 A2 退出条件，挂在 C01/C02 同一轮校验里报告）。 */
 export function checkBaselineBehaviorSeparated(art) {
   const req = art['ART-20']
   if (!req) return { id: 'A2-SELF', passed: false, failures: ['ART-20 缺失'] }
@@ -302,7 +302,7 @@ export function checkBaselineBehaviorSeparated(art) {
   return { id: 'A2-SELF', passed: failures.length === 0, failures }
 }
 
-// ── A3：影响分析（§7）────────────────────────────────────────────────────────
+// ── A3：影响分析 ─────────────────────────────────────────────────────────────
 
 /** C03：mandatory 触点必须有需求依据。 */
 export function checkC03(art) {
@@ -329,7 +329,7 @@ export function checkC03(art) {
   return result('C03', { passed: failures.length === 0, failures, evidence: { mandatory: impacts.filter((i) => i.impact_type === 'mandatory').length } })
 }
 
-/** §7.4 mandatory 的证据底线 + §4.5 证据模型 + §4.4 RSK 一致性（挂在 A3 校验轮）。 */
+/** mandatory 的证据底线 + 证据模型 + RSK 一致性（挂在 A3 校验轮）。 */
 export function checkA3Evidence(art) {
   const imp = art['ART-30']
   if (!imp) return { id: 'A3-EVID', passed: false, failures: ['ART-30 缺失'] }
@@ -364,14 +364,14 @@ export function checkA3Evidence(art) {
         if (!isNonEmptyString(ev[field])) failures.push(`${impact.id}.evidence[${i}] type=${ev.type} 缺必填字段 ${field}`)
       }
       if (ev.type === 'graph_proven') {
-        pendingHuman.push(`${impact.id} 的 graph_proven 必须已被静态代码复核过（§7.3 第 3 步）：${ev.reference ?? ''}`)
+        pendingHuman.push(`${impact.id} 的 graph_proven 必须已被静态代码复核过（分析七步的第 3 步）：${ev.reference ?? ''}`)
       }
       if (ev.type === 'heuristic' && !isNonEmptyString(ev.inference_chain)) {
         failures.push(`${impact.id} 的 heuristic 必须写推断链，缺一步即无效`)
       }
     }
 
-    // §4.5.3：按风险的证据数量下限
+    // 按风险的证据数量下限
     const risk = impact.risk
     if (!RISKS.includes(risk)) {
       failures.push(`${impact.id} 的 risk 缺失或非法（取值 ${RISKS.join('/')}）`)
@@ -385,7 +385,7 @@ export function checkA3Evidence(art) {
       }
     }
 
-    // §4.4：risk_rule_hits 只允许 RSK-NN，且等级必须与命中规则一致
+    // risk_rule_hits 只允许 RSK-NN，且等级必须与命中规则一致
     const hits = asArray(impact.risk_rule_hits)
     if (hits.length === 0) {
       failures.push(`${impact.id} 缺 risk_rule_hits：风险等级一律由 RSK 规则算出，不允许 A3 自评`)
@@ -400,7 +400,7 @@ export function checkA3Evidence(art) {
       failures.push(`${impact.id} risk=${risk} 与 risk_rule_hits 算出的 ${expected} 不一致`)
     }
 
-    // §4.5.2：evidence_gap 四要素
+    // evidence_gap 四要素
     const gap = asObject(impact.evidence_gap)
     if (Object.keys(gap).length > 0) {
       for (const field of EVIDENCE_GAP_FIELDS) {
@@ -413,7 +413,7 @@ export function checkA3Evidence(art) {
     }
   }
 
-  // §13.3 第 3 条：缺口占比上限
+  // 缺口占比上限
   if (mandatory.length > 0 && withGap.length / mandatory.length > EVIDENCE_GAP_RATIO_LIMIT) {
     failures.push(
       `evidence_gap 占 mandatory 触点比例 ${(withGap.length / mandatory.length * 100).toFixed(0)}% 超过 ${EVIDENCE_GAP_RATIO_LIMIT * 100}%：分析已不可信，必须 BLOCKED`,
@@ -423,7 +423,7 @@ export function checkA3Evidence(art) {
   return { id: 'A3-EVID', passed: failures.length === 0, failures, pendingHuman, evidence: { mandatory: mandatory.length, withGap: withGap.length } }
 }
 
-/** §4.4 计算规则：取命中规则的最高等级；无命中不得低于 MEDIUM。 */
+/** 风险计算规则：取命中规则的最高等级；无命中不得低于 MEDIUM。 */
 export function riskFromHits(hits) {
   const levels = asArray(hits).map((h) => RSK_RULES[h]?.level).filter(Boolean)
   if (levels.length === 0) return RISK_FLOOR
@@ -433,7 +433,7 @@ export function riskFromHits(hits) {
   return order[best]
 }
 
-/** §7.3：第 3 步（静态复核）不可跳过；检索模式降级必须登记。 */
+/** 分析七步的第 3 步（静态复核）不可跳过；检索模式降级必须登记。 */
 export function checkA3Retrieval(art) {
   const imp = art['ART-30']
   if (!imp) return { id: 'A3-RETRIEVAL', passed: false, failures: ['ART-30 缺失'] }
@@ -443,7 +443,7 @@ export function checkA3Retrieval(art) {
   const stats = asObject(retrieval.stats)
   if (retrieval.mode === 'static') {
     if (asArray(retrieval.degraded).length === 0) {
-      failures.push('retrieval.mode=static（降级）必须在 degraded[] 登记降级能力与原因（§13.3 降级必须留痕）')
+      failures.push('retrieval.mode=static（降级）必须在 degraded[] 登记降级能力与原因（降级必须留痕）')
     }
   }
   if (retrieval.static_reviewed !== true) {
@@ -451,7 +451,7 @@ export function checkA3Retrieval(art) {
   }
   for (const step of ['entry_point_mapping', 'blast_radius', 'static_review', 'horizontal_check', 'baseline_compare', 'risk_and_conflict']) {
     if (!isNonEmptyString(stats[step]) && stats[step] !== true) {
-      failures.push(`retrieval.stats.${step} 未记录：七步顺序不可颠倒、不可跳过（§7.3）`)
+      failures.push(`retrieval.stats.${step} 未记录：七步顺序不可颠倒、不可跳过`)
     }
   }
   // 横向六类检查：防漏，历史事故高发区
@@ -462,7 +462,7 @@ export function checkA3Retrieval(art) {
   return { id: 'A3-RETRIEVAL', passed: failures.length === 0, failures, pendingHuman }
 }
 
-/** §7.6 冲突登记。 */
+/** 冲突登记。 */
 export function checkA3Conflicts(art) {
   const imp = art['ART-30']
   if (!imp) return { id: 'A3-CONFLICT', passed: false, failures: ['ART-30 缺失'] }
@@ -474,7 +474,7 @@ export function checkA3Conflicts(art) {
   return { id: 'A3-CONFLICT', passed: failures.length === 0, failures, vacuous: asArray(imp.conflicts).length === 0 }
 }
 
-// ── A4：技术设计（§8）────────────────────────────────────────────────────────
+// ── A4：技术设计 ─────────────────────────────────────────────────────────────
 
 /** C05：必改项必须有设计与文件落点（两段都要）。 */
 export function checkC05(art) {
@@ -508,7 +508,7 @@ export function checkC06(art) {
   if (migration.required === true && adrs.length === 0) {
     failures.push('migration.required=true 但没有任何 ADR：迁移方式属关键决策，必须记录')
   }
-  // §8.5：ADR 的 options ≥ 2，被否决的选项必须写 rejected_because
+  // ADR 的 options ≥ 2，被否决的选项必须写 rejected_because
   for (const adr of adrs) {
     const options = asArray(adr.options)
     if (options.length < 2) failures.push(`${adr.id} 的 options 只有 ${options.length} 个：只有一个选项的 ADR 不是决策记录`)
@@ -585,7 +585,7 @@ export function checkC11(art) {
   return result('C11', { passed: failures.length === 0, failures, vacuous: asArray(design.designs).length === 0 && asArray(design.file_changes).length === 0 })
 }
 
-/** §8.4：不允许顺手重构；变更规模要与需求匹配（超阈值需 ADR 说明）。 */
+/** 不允许顺手重构；变更规模要与需求匹配（超阈值需 ADR 说明）。 */
 export function checkA4Scope(art) {
   const design = art['ART-40']
   if (!design) return { id: 'A4-SCOPE', passed: false, failures: ['ART-40 缺失'] }
@@ -619,7 +619,7 @@ export function checkC20(art) {
   const migration = asObject(design.migration)
   const rollback = asObject(design.rollback)
 
-  // §8.7：四段不能空，即使 required:false 也要写明理由
+  // 四段不能空，即使 required:false 也要写明理由
   if (migration.required === undefined) failures.push('migration.required 未声明')
   if (migration.required === true) {
     if (!isNonEmptyString(migration.reason)) failures.push('migration.reason 为空')
@@ -634,7 +634,7 @@ export function checkC20(art) {
   }
 
   for (const field of ['strategy', 'data_rollback', 'release_order', 'gray_strategy']) {
-    if (!isNonEmptyString(rollback[field])) failures.push(`rollback.${field} 为空（§8.7 四段不能空）`)
+    if (!isNonEmptyString(rollback[field])) failures.push(`rollback.${field} 为空（回滚四段不能空）`)
   }
 
   const compat = asObject(design.compatibility)
@@ -642,7 +642,7 @@ export function checkC20(art) {
   if (!isNonEmptyString(compat.strategy) && compat.required === true) failures.push('compatibility.strategy 为空')
   const observ = asObject(design.observability)
   for (const field of ['logging', 'metrics', 'tracing', 'audit']) {
-    if (!isNonEmptyString(observ[field])) failures.push(`observability.${field} 为空（§8.7 四段不能空）`)
+    if (!isNonEmptyString(observ[field])) failures.push(`observability.${field} 为空（可观测四段不能空）`)
   }
 
   // 不可逆 DDL：从 steps 与 schema 文本里做模式匹配
@@ -656,7 +656,7 @@ export function checkC20(art) {
     pendingHuman.push(`DDL 含不可逆操作 ${irreversible[0].replace(/\s+/g, ' ')}：请确认备份与回滚方案（L6）`)
   }
 
-  // §8.6：偏离公共封装必须有 ADR 与 waiver
+  // 偏离公共封装必须有 ADR 与 waiver
   for (const dev of asArray(compat.deviations)) {
     if (!isNonEmptyString(dev.component)) failures.push('compatibility.deviations[] 存在无 component 的条目')
     if (!isNonEmptyString(dev.reason)) failures.push(`deviation「${dev.component}」缺 reason`)
@@ -669,7 +669,7 @@ export function checkC20(art) {
   return result('C20', { passed: failures.length === 0, failures, pendingHuman })
 }
 
-// ── 覆盖矩阵 ART-43（§8.8 / §11.5 / D-14）────────────────────────────────────
+// ── 覆盖矩阵 ART-43（由适配器机械生成，A4 不自算）────────────────────────────
 
 /**
  * 机械生成覆盖矩阵。A4 只提供设计项、需求/影响引用与文件清单，**不自行计算或声明**最终矩阵；
@@ -770,7 +770,7 @@ function dedupeById(list) {
   return list.filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true)))
 }
 
-/** section 必须能在 ART-41 中定位（§4.2 C17）。 */
+/** section 必须能在 ART-41 中定位（C17）。 */
 function sectionOf(design) {
   const anchor = isNonEmptyString(design.section) ? design.section : design.id
   return `${design.id}（ART-41 §${anchor}）`
@@ -819,13 +819,13 @@ export function checkC17(art, coverage) {
     }
   }
 
-  // §8.8 要求 3：不设统一阈值，但 Missing 必须可见
+  // 不设统一阈值，但 Missing 必须可见
   const missing = rows.filter((r) => r.status === 'Missing')
   const pendingHuman = missing.length > 0 ? [`ART-43 有 ${missing.length} 行 Missing：必须由 G3 明确知悉并裁决是否接受`] : []
   return result('C17', { passed: failures.length === 0, failures, pendingHuman, evidence: { rows: rows.length, missing: missing.length } })
 }
 
-// ── A5：独立评审（§9）────────────────────────────────────────────────────────
+// ── A5：独立评审 ─────────────────────────────────────────────────────────────
 
 /** C08：A5 结论非 FAIL 且无 open 的 blocking 问题；条件未关不得进 G3。 */
 export function checkC08(art) {
@@ -844,12 +844,12 @@ export function checkC08(art) {
   const conditions = asArray(review.conditions)
   if (review.conclusion === 'CONDITIONAL_PASS') {
     const open = conditions.filter((c) => c.status !== 'closed')
-    if (open.length > 0) failures.push(`CONDITIONAL_PASS 但有 ${open.length} 个条件未关闭：条件未关不得进 G3（D-12）`)
+    if (open.length > 0) failures.push(`CONDITIONAL_PASS 但有 ${open.length} 个条件未关闭：条件未关不得进 G3`)
     if (conditions.length === 0) failures.push('CONDITIONAL_PASS 但 conditions[] 为空')
   }
   if (review.conclusion === 'PASS' && openBlocking.length > 0) failures.push('PASS 与 open blocking 问题自相矛盾')
 
-  // §9.5：条件关闭三步，缺一不可
+  // 条件关闭三步，缺一不可
   for (const c of conditions) {
     if (c.status === 'closed') {
       for (const field of ['closed_at', 'closed_by', 'closed_note']) {
@@ -860,7 +860,7 @@ export function checkC08(art) {
     }
   }
 
-  // §9.4：每个问题必须能定位
+  // 每个问题必须能定位
   for (const issue of issues) {
     if (!isNonEmptyString(issue.category)) failures.push(`${issue.id} 缺 category`)
     if (!isNonEmptyString(issue.description)) failures.push(`${issue.id} 缺 description`)
@@ -872,7 +872,7 @@ export function checkC08(art) {
   return result('C08', { passed: failures.length === 0, failures, vacuous: false })
 }
 
-/** §9.2：A5 独立性下限。 */
+/** A5 独立性下限。 */
 export function checkA5Independence(art) {
   const review = art['ART-50']
   if (!review) return { id: 'A5-INDEP', passed: false, failures: ['ART-50 缺失'] }
@@ -900,7 +900,7 @@ export function checkA5Independence(art) {
       failures.push(`mandatory 触点 ${impact.id} 没有对应的独立调用方检索记录`)
     }
   }
-  // §9.2：租户路径检索 ≥1 次、配置引用检索 ≥1 次。判定输入是检索词与范围的文本，
+  // 租户路径检索 ≥1 次、配置引用检索 ≥1 次。判定输入是检索词与范围的文本，
   // 因此词表覆盖中英文常见写法；写不出来说明评审没做这项检索。
   const NEEDED_SEARCHES = [
     { key: 'tenant', label: '租户路径', re: /tenant|租户|多租户|taxpayer|纳税主体|isolation|隔离/i },
@@ -908,11 +908,11 @@ export function checkA5Independence(art) {
   ]
   for (const need of NEEDED_SEARCHES) {
     if (!queries.some((q) => need.re.test(`${q.query} ${q.scope}`))) {
-      failures.push(`独立检索缺少${need.label}检索（§9.2 要求 ≥1 次）`)
+      failures.push(`独立检索缺少${need.label}检索（要求 ≥1 次）`)
     }
   }
 
-  // §9.3 八层：机械只能检查是否留痕，「是否真的独立」需人看
+  // 八层：机械只能检查是否留痕，「是否真的独立」需人看
   const covered = new Set(asArray(iv.layers_reviewed))
   for (const layer of ['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8']) {
     if (!covered.has(layer)) failures.push(`八层评审缺 ${layer} 层留痕`)
@@ -952,7 +952,7 @@ export function checkC09(art) {
     }
   }
 
-  // bundle 内所有文件版本必须相同（§11.2 第 1 条）
+  // bundle 内所有文件版本必须相同
   const byBundle = new Map()
   for (const id of ['ART-10', 'ART-11', 'ART-20', 'ART-21', 'ART-22', 'ART-30', 'ART-31', 'ART-32', 'ART-40', 'ART-41', 'ART-44', 'ART-50', 'ART-51', 'ART-52']) {
     const doc = art[id]
@@ -1059,7 +1059,7 @@ export function checkC16(art, { portfolio = null } = {}) {
 }
 
 /**
- * C18：双产物一致（§3.6.2）。
+ * C18：双产物一致。
  *   render.version == source.version
  *   render.source_hash == source.content_hash
  *   render.artifact.id == source.artifact.id
@@ -1105,7 +1105,7 @@ export function checkC18(art, { computedHashes = null } = {}) {
     if (!isNonEmptyString(rHeader.source_hash)) {
       failures.push(`${mdId}.artifact.source_hash 缺失`)
     } else if (isNonEmptyString(sHeader.content_hash) && rHeader.source_hash !== sHeader.content_hash) {
-      failures.push(`${mdId}.source_hash 与 ${srcId}.content_hash 不一致：Markdown 被手工编辑过（§3.6.3 第 1 条）`)
+      failures.push(`${mdId}.source_hash 与 ${srcId}.content_hash 不一致：Markdown 被手工编辑过`)
     } else if (isNonEmptyString(expected) && rHeader.source_hash !== expected) {
       failures.push(`${mdId}.source_hash 与实际事实源哈希不一致`)
     }
@@ -1134,7 +1134,7 @@ export function checkC19(art, { baseline = null, usModules = [] } = {}) {
   for (const ref of cited) {
     const spec = byId.get(ref) ?? byPath.get(ref)
     if (!spec) {
-      failures.push(`引用了未纳入基线的文档 ${ref}：规范必须先进 ART-01（§3.2 三条硬规则）`)
+      failures.push(`引用了未纳入基线的文档 ${ref}：规范必须先进 ART-01`)
       continue
     }
     if (spec.status !== 'ACTIVE') failures.push(`${spec.doc_id} status=${spec.status}：只有 ACTIVE 可被引用`)
@@ -1155,7 +1155,7 @@ export function checkC19(art, { baseline = null, usModules = [] } = {}) {
 /**
  * C 规则 → 实现函数的唯一映射。STAGE_PRE_GATE / TRANSITION_SWEEP（constants.mjs）
  * 决定「跑哪些」，本表决定「怎么跑」；两者都不复写对方的语义。
- * 强度 C（人工）的规则不在此表：它们由门禁审批人给结论（§4.6.1）。
+ * 强度 C（人工）的规则不在此表：它们由门禁审批人给结论。
  */
 export const CHECK_IMPL = {
   C01: checkC01,
@@ -1191,9 +1191,9 @@ export const STAGE_SELF_CHECKS = {
 }
 
 /**
- * 跑一个阶段的机械校验，返回 VERIFY_SCHEMA（§2.9）。
+ * 跑一个阶段的机械校验，返回 VERIFY_SCHEMA。
  *
- * 执行范围 = §4.6.2 该阶段的 pre_gate 规则 + §12.4 第 6 条的迁移前 sweep。
+ * 执行范围 = 该阶段的 pre_gate 规则 + 状态迁移前的 sweep。
  * VERIFY_SCHEMA 不是专业正确性证明，也不是审批结论；stateAfterSuggested 恒为 null。
  */
 export function verifyStage(stage, loaded, context = {}) {

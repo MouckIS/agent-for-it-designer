@@ -2,8 +2,7 @@
 
 本文件是 **AWF 技术方案设计工作流**在目标系统仓库中运行时各级代理的第一入口。
 
-- 设计依据：[Agent技术方案设计-DS-V5.md](Agent技术方案设计-DS-V5.md)
-- 本实现是 V5 的运行时投影。**不写业务代码、不做 Code Review、不做发布。**
+- **不写业务代码、不做 Code Review、不做发布。**
 
 ---
 
@@ -106,7 +105,7 @@ WF1：Preflight → A1 取 → A2 清 → A0 组织澄清/G1 → 冻结需求基
 WF2：A3 查 → G2 → A4 设 → A5 评 → G3 → A0 交付
 ```
 
-**只有 WF1、WF2 两个业务 Workflow**（K2）。不由模型临时生成流程；专业步骤变化只调整对应 Subagent 的任务模板。
+**只有 WF1、WF2 两个业务 Workflow**。不由模型临时生成流程；专业步骤变化只调整对应 Subagent 的任务模板。
 
 设计/影响问题由 WF2 定向返工；**需求问题经 A0 回 WF1**（`RETURN_TO_WF1` 交接包，禁止在 WF2 内嵌套 WF1）。
 
@@ -123,7 +122,7 @@ WF2：A3 查 → G2 → A4 设 → A5 评 → G3 → A0 交付
 
 `DRAFT`/`FINAL` 是**运行模式**（`run_mode`），不是产物状态。
 
-**唯一事实源**：`.cac/lib/constants.mjs`。状态集、C 规则、产物路径改那里，同步改 V5 的 §12.2 / §4.2 / §11.1。
+**唯一事实源**：`.cac/lib/constants.mjs`。状态集、C 规则、产物路径改那里，引用它们的技能与文档表格必须同步。
 
 ---
 
@@ -222,7 +221,7 @@ node .cac/test/workflow.test.mjs   # 编排约束静态断言
 
 仓库里还有一套 `.claude/` 实现（单 `awf.js` + `etp-awf-controller` 子代理 + C01–C24 + `verify_mode` 三值）。
 
-| 项 | `.cac`（本实现，V5） | `.claude/`（既有） |
+| 项 | `.cac`（本实现） | `.claude/`（既有） |
 | --- | --- | --- |
 | 编排 | **两个固定 Workflow**（WF1/WF2） | 单 `awf.js` + batch |
 | 子代理 | A1–A5 五类，**无 controller** | 五类 + `etp-awf-controller` |

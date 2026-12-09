@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-plugin.json",
   "name": "cac-awf",
-  "displayName": "AWF 技术方案设计工作流（V5）",
+  "displayName": "AWF 技术方案设计工作流",
   "version": "1.0.0",
   "description": "存量 Spring Boot SaaS 的需求获取、需求澄清、代码影响分析、技术设计与独立评审工作流。两个固定 Workflow（WF1/WF2）、五个专业 Subagent、确定性校验适配器（C01–C20）与三道人工门禁。不写业务代码。",
   "author": {
@@ -30,7 +30,6 @@
   ],
   "workflows": "./workflows/",
   "metadata": {
-    "spec": "Agent技术方案设计-DS-V5.md",
     "entry": "CAC.md",
     "adapter": "lib/verify.mjs",
     "states": 17,

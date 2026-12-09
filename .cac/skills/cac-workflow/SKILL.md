@@ -1,13 +1,13 @@
 ---
 name: cac-workflow
-description: AWF（V5）工作流的状态机、产物协议、C01–C20 规则、门禁与上下文装配规则。加载任何 cac-* 操作技能或向 A1–A5 子代理派发任务前必须先读取，用于判断当前状态、允许的下一步、产物字段与校验规则。
+description: AWF 工作流的状态机、产物协议、C01–C20 规则、门禁与上下文装配规则。加载任何 cac-* 操作技能或向 A1–A5 子代理派发任务前必须先读取，用于判断当前状态、允许的下一步、产物字段与校验规则。
 ---
 
-# AWF Workflow（V5）
+# AWF Workflow
 
 **读者与使用时机**：每个 `cac-*` 操作技能执行前、每个子代理派发前。先读本文建立全局视图，再按末节索引进入对应 reference。
 
-设计依据：`Agent技术方案设计-DS-V5.md`。本技能是它在运行时的规则投影，**不复写第二份定义**：状态集、C 规则、产物路径的唯一事实源是 `.cac/lib/constants.mjs`。
+**不复写第二份定义**：状态集、C 规则、产物路径的唯一事实源是 `.cac/lib/constants.mjs`。
 
 ## 1. 这个工作流解决什么
 
@@ -37,7 +37,7 @@ description: AWF（V5）工作流的状态机、产物协议、C01–C20 规则�
 | 产物状态 | `artifact.status` | `draft` / `final` / `STALE` / `SUPERSEDED` | 专业 Subagent 产出，适配器核验与登记 |
 | 评审结论 | `review-report.yaml.conclusion` | `PASS` / `CONDITIONAL_PASS` / `FAIL` | A5，不能替代 G3 人工审批 |
 
-`DRAFT` / `FINAL` 是**运行模式**（`run_mode`），不是产物状态。架构状态表达双 Workflow 归属；17 状态是底层实现的事实源，两者按 §2.7 映射，**不得各自独立流转**。
+`DRAFT` / `FINAL` 是**运行模式**（`run_mode`），不是产物状态。架构状态表达双 Workflow 归属；17 状态是底层实现的事实源，两者按 `STATE_TO_ORCHESTRATION` 映射，**不得各自独立流转**。
 
 ## 4. 17 状态（全部可达、全部有出口）
 
@@ -96,7 +96,7 @@ description: AWF（V5）工作流的状态机、产物协议、C01–C20 规则�
 | C19 | 引用文档 `status=ACTIVE`；`applicable_modules` 与本 US 模块交集非空 | A | pre_gate |
 | C20 | 迁移与回滚成对；不可逆 DDL 需人工签署 `risk_acceptance` | B | pre_gate |
 
-**C01–C16 沿用仓库既有编号与语义**（不得改义，改义会造成同一编号两套含义）；C17–C20 是 V5 新增，编号接续。
+**C01–C16 沿用仓库既有编号与语义**（不得改义，改义会造成同一编号两套含义）；C17–C20 是新增，编号接续。
 
 ### 三条执行纪律
 

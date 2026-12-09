@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 ## 1. 原则
 
-- **一次执行只处理一个 US**（K10）；跨 US 由 A0 分别启动独立 Workflow 实例，**不伪装成 Workflow 内嵌套**。
+- **一次执行只处理一个 US**；跨 US 由 A0 分别启动独立 Workflow 实例，**不伪装成 Workflow 内嵌套**。
 - 触点重叠的 US 必须登记 `depends_on` 或 `conflicts_with`（C16）。
 - 批次模式下 G3 前置第 7 条：`ART-04` 冲突全部关闭。
 

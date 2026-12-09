@@ -15,14 +15,15 @@ export const meta = {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// WF2 · 影响分析、技术设计与评审（Agent技术方案设计-DS-V5.md §2.6）
+// WF2 · 影响分析、技术设计与评审
 //
-// 与 WF1 相同的平台约束（K3–K9）。WF2 额外承担：
-//   - 返工闭环（§9.6）：A5 FAIL 按 ART-52 定向回 A3 或 A4，轮次超限 BLOCKED + DISPUTE.md
-//   - 跨 Workflow 需求返工（§2.7）：只输出 RETURN_TO_WF1 交接包，由 A0 显式交接，
-//     绝不在 WF2 内嵌套 WF1，也绝不让 A5 直接调用 A1/A2（D-15）
-//   - BLOCKER 必须能进 G2（§10.3，修正 V3 F-02）：不得因「有 BLOCKER」拦住门禁
-//   - 覆盖矩阵由适配器机械生成/复算，A4 只提供设计项与 Missing 的专业说明（D-14）
+// 与 WF1 相同的平台约束（无文件系统、不能阻塞等人、子代理不能再派发、可能返回 null、
+// 有动作上限、全局状态单一写入口）。WF2 额外承担：
+//   - 返工闭环：A5 FAIL 按 ART-52 定向回 A3 或 A4，轮次超限 BLOCKED + DISPUTE.md
+//   - 跨 Workflow 需求返工：只输出 RETURN_TO_WF1 交接包，由 A0 显式交接，
+//     绝不在 WF2 内嵌套 WF1，也绝不让 A5 直接调用 A1/A2
+//   - BLOCKER 必须能进 G2：不得因「有 BLOCKER」拦住门禁（处置权就在 G2）
+//   - 覆盖矩阵由适配器机械生成/复算，A4 只提供设计项与 Missing 的专业说明
 // ─────────────────────────────────────────────────────────────────────────────
 
 const A = args && typeof args === 'object' ? args : {}
@@ -33,7 +34,7 @@ if (!US_ID) {
 
 const RUN_MODE = ['draft', 'final'].includes(A.runMode) ? A.runMode : null
 if (!RUN_MODE) {
-  return { status: 'error', error: 'run_mode 必须显式给出：draft | final（§0.3）。缺失不得默认。' }
+  return { status: 'error', error: 'run_mode 必须显式给出：draft | final。缺失不得默认。' }
 }
 const CHANGE_TIER = ['T0', 'T1', 'T2'].includes(A.changeTier) ? A.changeTier : 'T1'
 const ROOT = typeof A.root === 'string' ? A.root : 'docs/awf'
@@ -47,15 +48,15 @@ const REVISION = A.revision && typeof A.revision === 'object' ? A.revision : nul
 const ARTIFACT_STATUS = RUN_MODE === 'final' ? 'final' : 'draft'
 const US_ROOT = `${ROOT}/${US_ID}`
 
-/** §1.5：T0 检索预算减半（≤20 次）；T2 加严（A5 必须全量八层）。降级只能由人在 G1 确认。 */
+/** 变更分级：T0 检索预算减半（≤20 次）；T2 加严（A5 必须全量八层）。降级只能由人在 G1 确认。 */
 const A3_RETRIEVAL_BUDGET = CHANGE_TIER === 'T0' ? 20 : null
 const A5_FULL_LAYERS = CHANGE_TIER === 'T2'
 
-/** §9.6 轮次上限。 */
+/** 轮次上限。 */
 const LIMITS = { baseline_rerun: 1, impact_rerun: 1, revision_round: 2, evidence_retry: 2 }
 const COUNTERS = A.counters && typeof A.counters === 'object' ? A.counters : { baseline_rerun_count: 0, impact_rerun_count: 0, revision_round: 0, evidence_retry_count: 0 }
 
-// ── 1. schema（§2.9）─────────────────────────────────────────────────────────
+// ── 1. schema ────────────────────────────────────────────────────────────────
 
 const STAGE_SCHEMA = {
   type: 'object',
@@ -113,7 +114,7 @@ const VERIFY_SCHEMA = {
   },
 }
 
-/** §2.7：跨 Workflow 交接包必须包含的字段。 */
+/** 跨 Workflow 交接包必须包含的字段。 */
 const HANDOFF_SCHEMA = {
   type: 'object',
   required: ['handoff_id', 'us_id', 'source_run_id', 'input_bundle_refs', 'reason', 'return_to'],
@@ -130,7 +131,7 @@ const HANDOFF_SCHEMA = {
   },
 }
 
-// ── 2. 上下文装配（§2.8 的 12 项）────────────────────────────────────────────
+// ── 2. 上下文装配（12 项）────────────────────────────────────────────────────
 
 function assemblePrompt(spec) {
   const { stage, taskId, instance = null, writeScope, inputs, skills, checks, budget = null, revision = null, extra = '' } = spec
@@ -138,7 +139,7 @@ function assemblePrompt(spec) {
     `你是 AWF 的 ${stage} 专业子代理。本任务 ID：${taskId}${instance ? `（实例 ${instance}）` : ''}`,
     '',
     '## 1. 角色与边界',
-    `你只做 ${stage} 的专业工作。你不能派发其他子代理、不能改全局状态、不能决定返工路径、不能自己批准（§2.2 K5/K9）。`,
+    `你只做 ${stage} 的专业工作。你不能派发其他子代理、不能改全局状态、不能决定返工路径、不能自己批准。`,
     '',
     '## 2. 必读文件（绝对路径，缺一即停）',
     ...skills.map((s) => `- <REPO_ROOT>/.cac/skills/${s}/SKILL.md`),
@@ -176,7 +177,7 @@ function assemblePrompt(spec) {
     '- 事实源是 YAML，Markdown 是渲染件；渲染件头部 source_hash 必须等于事实源 content_hash',
     '- 无证据不得断言「无影响」：写 evidence_gap 四要素',
     '- 风险等级一律由 RSK-NN 规则算出，risk_rule_hits 只写 RSK-NN，不写中文标签，不自评',
-    '- 图谱结论未经静态代码复核只能是 heuristic，不能是 graph_proven（§7.3 第 3 步）',
+    '- 图谱结论未经静态代码复核只能是 heuristic，不能是 graph_proven（分析七步的第 3 步）',
     '',
     '## 10. 上下文预算',
     budget ? `- ${budget}` : '- 按技能规定的预算执行，超限记 truncated 并降置信度',
@@ -202,7 +203,7 @@ async function runAdapter(spec) {
       '',
       `命令：${argv.join(' ')}`,
       '',
-      '纪律（§4.6.3）：',
+      '纪律：',
       '- 不得默认通过；退出码非 0 时照实返回 passed=false 与 failures',
       '- 不得用自己的判断改写、补充或省略任何 checks 条目',
       '- 不得修改任何文件（包括 ART-43：写矩阵用 --write-coverage，仅在 A4 校验通过后由本 Workflow 单独发起）',
@@ -217,8 +218,8 @@ async function runAdapter(spec) {
 // ── 4. 阶段派发 ──────────────────────────────────────────────────────────────
 
 /**
- * A3：可按模块/触点分片并行（§2.6）。分片输入版本必须一致、写范围两两不相交。
- * Workflow 只按 ID 归集与查重，专业去重与冲突消解交给 A3 汇总实例（§2.10）。
+ * A3：可按模块/触点分片并行。分片输入版本必须一致、写范围两两不相交。
+ * Workflow 只按 ID 归集与查重，专业去重与冲突消解交给 A3 汇总实例。
  */
 async function dispatchA3({ modules, revision }) {
   const shards = Array.isArray(modules) && modules.length > 1 ? modules : [null]
@@ -247,7 +248,7 @@ async function dispatchA3({ modules, revision }) {
         }) +
           [
             '',
-            '## A3 分析七步（顺序不可颠倒，§7.3）',
+            '## A3 分析七步（顺序不可颠倒）',
             '1. 规则→入口映射（find_entry_points）',
             '2. 调用链与数据读写（blast_radius / data_read_write_paths）',
             '3. **静态代码复核**（Read/Grep 关键文件）—— 不可跳过；未经复核的图谱结论只能记 heuristic',
@@ -256,7 +257,7 @@ async function dispatchA3({ modules, revision }) {
             '6. 存量行为对比 → constraints[]',
             '7. 风险分级（RSK 规则）+ 冲突检测',
             '',
-            '## mandatory 的证据底线（§7.4）',
+            '## mandatory 的证据底线',
             '至少一条 graph_proven / static_analysis / runtime_proven / configuration_proven。',
             'needs_runtime_confirm **不能单独支撑 mandatory**：要么补实证据，要么降级为 potential 并在 G2 说明。',
           ].join('\n'),
@@ -265,7 +266,7 @@ async function dispatchA3({ modules, revision }) {
     ),
   )
 
-  // K7：null 重试一次
+  // null 重试一次
   const final = []
   for (let i = 0; i < results.length; i += 1) {
     if (results[i]) {
@@ -293,7 +294,7 @@ async function dispatchA3({ modules, revision }) {
   return { results: final.filter(Boolean), failedTasks, sharded: tasks.length > 1 }
 }
 
-/** 多个 A3 分片返回相同触点时：Workflow 只检测重复并派发同角色汇总实例（§2.10）。 */
+/** 多个 A3 分片返回相同触点时：Workflow 只检测重复并派发同角色汇总实例。 */
 async function mergeA3Shards(results, failedTasks) {
   if (!results.some((r) => r) || (results.length <= 1 && failedTasks.length === 0)) return results[0] ?? null
   return agent(
@@ -319,7 +320,7 @@ async function mergeA3Shards(results, failedTasks) {
   )
 }
 
-/** A4：数据专项与契约专项可并行（§2.6），但都必须等整合完成才交 A5。 */
+/** A4：数据专项与契约专项可并行，但都必须等整合完成才交 A5。 */
 async function dispatchA4({ revision, specialities }) {
   const specs = Array.isArray(specialities) && specialities.length > 0 ? specialities : ['data', 'contract']
   const shardTasks = specs.map((kind, i) => ({
@@ -376,7 +377,7 @@ async function dispatchA4({ revision, specialities }) {
 
   const failed = shardTasks.filter((_, i) => !retried[i]).map((t) => t.taskId)
 
-  // 整合实例：消解专项冲突、写 ADR、给出文件清单（§2.10「数据与契约设计结论冲突 → A4 整合实例消解并写 ADR」）
+  // 整合实例：消解专项冲突（数据与契约设计结论冲突由整合实例消解并写 ADR）、给出文件清单
   const merged = await agent(
     assemblePrompt({
       stage: 'A4',
@@ -404,7 +405,7 @@ async function dispatchA4({ revision, specialities }) {
         '- migration / compatibility / observability / rollback 四段不能空；required=false 也要写理由',
         '- 每个文件变更必须同时挂 impact_refs 与 design_refs（C11）；不允许顺手重构',
         '',
-        '## ART-43 的边界（D-14）',
+        '## ART-43 的边界',
         '- 你**不自行计算或声明**最终覆盖矩阵。',
         '- 你只提供：designs[]、impact_refs、file_changes[]，以及 `status=Missing` 行的**专业说明 note**。',
         '- 矩阵由确定性适配器机械生成/复算（`node .cac/lib/verify.mjs --us <US> --stage A4 --write-coverage`），A5 独立复核语义覆盖。',
@@ -428,17 +429,17 @@ async function dispatchA5({ revision }) {
       revision,
       extra: [
         '',
-        '## 独立性硬要求（§9.2）',
+        '## 独立性硬要求',
         '- 独立检索 ≥10 次（检索/读文件/图谱查询合计），记录检索词与范围到 independent_verification.queries[]',
         '- 每个 mandatory 触点的调用方检索 ≥1 次；契约类触点的消费方检索 ≥1 次；租户路径 ≥1 次；配置引用 ≥1 次',
         '- **不得复用 A3 的检索结果**：检索词可以相同，但必须自己执行、自己看代码（queries[].reused_from_a3 必须为 false）',
         '- 不得把 A1–A4 的结论当证据，它们只是「待验证的断言」',
         '',
-        '## 八层评审（§9.3）',
+        '## 八层评审',
         `L1 需求覆盖 / L2 影响覆盖 / L3 设计正确性 / L4 数据与契约 / L5 SaaS 与检查项 / L6 发布与回滚 / L7 合理性 / L8 跨 US 一致性${A5_FULL_LAYERS ? '（T2：必须全量八层，不得抽样）' : ''}`,
         '- L2 失败必须给 file:line 或 graph:<node>，仅凭命名猜测不算',
         '',
-        '## 结论与修订（§9.4 / §9.6）',
+        '## 结论与修订',
         '- 结论只能是 PASS / CONDITIONAL_PASS / FAIL',
         '- FAIL 必须写 revision-instructions.yaml：target_agent（A1–A4）、round、issues[]、invalidated_artifacts[]、preserved_artifacts[]',
         '- CONDITIONAL_PASS 的条件写 conditions[]（status=open），**由人确认关闭后 A5 复审**；你不自行关闭',
@@ -461,7 +462,7 @@ const overBudget = () => {
   return left !== null && left < MIN_BUDGET_LEFT
 }
 
-// ── 交接校验（§2.6 输入 / §2.7）──
+// ── 交接校验（WF2 输入前置 + 跨 Workflow 交接）──
 const needG1 = RUN_MODE === 'final'
 if (needG1 && (!G1 || G1.status !== 'APPROVED' || !G1.approver)) {
   return {
@@ -470,7 +471,7 @@ if (needG1 && (!G1 || G1.status !== 'APPROVED' || !G1.approver)) {
     usId: US_ID,
     state: 'WAITING_G1',
     orchestration: 'WF1_WAITING_HUMAN',
-    reason: 'final 模式要求 G1 已 APPROVED 且有真实审批人姓名；未通过不得启动 WF2（§12.3 T8）',
+    reason: 'final 模式要求 G1 已 APPROVED 且有真实审批人姓名；未通过不得启动 WF2',
     stateAfterSuggested: 'WAITING_G1',
     next: 'A0 加载 cac-gate 记录 G1 结论后重新启动 WF2',
     log,
@@ -482,7 +483,7 @@ if (needG1 && G1.status === 'PARTIALLY_APPROVED') {
     stop: 'NEED_G1',
     usId: US_ID,
     state: 'WAITING_G1',
-    reason: 'G1 为 PARTIALLY_APPROVED：下游拿到的是半份需求，不得推进（§10.2）',
+    reason: 'G1 为 PARTIALLY_APPROVED：下游拿到的是半份需求，不得推进',
     stateAfterSuggested: 'WAITING_G1',
     next: '待定清单补齐后重新记录 APPROVED',
     log,
@@ -501,7 +502,7 @@ if (RESUME_FROM !== 'A4' && RESUME_FROM !== 'A5') {
       stop: 'BLOCKED',
       usId: US_ID,
       state: 'BLOCKED',
-      reason: `A3 分片 ${a3Run.failedTasks.join(', ')} 连续两次返回空（K7）`,
+      reason: `A3 分片 ${a3Run.failedTasks.join(', ')} 连续两次返回空`,
       stateAfterSuggested: 'BLOCKED',
       next: 'A0 协调恢复；恢复点 A3_RUNNING',
       log,
@@ -524,7 +525,7 @@ if (RESUME_FROM !== 'A4' && RESUME_FROM !== 'A5') {
   if (!v3) return { status: 'error', error: 'A3 校验适配器返回空', log }
 
   if (!v3.passed) {
-    // §10.3：有 BLOCKER 但证据缺失时停在 A3_RUNNING 回补证据（evidence_retry_count++，上限 2）
+    // 有 BLOCKER 但证据缺失时停在 A3_RUNNING 回补证据（evidence_retry_count++，上限 2）
     const retry = Number(COUNTERS.evidence_retry_count ?? 0)
     if (retry >= LIMITS.evidence_retry) {
       return {
@@ -532,7 +533,7 @@ if (RESUME_FROM !== 'A4' && RESUME_FROM !== 'A5') {
         stop: 'BLOCKED',
         usId: US_ID,
         state: 'BLOCKED',
-        reason: `证据重取证已达上限 ${LIMITS.evidence_retry} 次（§13.1 第 16 项）：反复缺证的是同一批触点`,
+        reason: `证据重取证已达上限 ${LIMITS.evidence_retry} 次：反复缺证的是同一批触点`,
         failures: v3.failures,
         stateAfterSuggested: 'BLOCKED',
         next: 'A0 升级给人：补运行时通道、授权或裁决',
@@ -554,7 +555,7 @@ if (RESUME_FROM !== 'A4' && RESUME_FROM !== 'A5') {
     }
   }
 
-  // §7.5：出现 BLOCKER 仍然进入 G2，不得因为「有 BLOCKER」就不让进 G2（修正 V3 F-02）
+  // 出现 BLOCKER 仍然进入 G2，不得因为「有 BLOCKER」就不让进 G2（处置权就在 G2）
   if (RUN_MODE === 'final' && (!G2 || G2.status !== 'APPROVED')) {
     return {
       status: 'stopped',
@@ -585,7 +586,7 @@ if (!a4Run.merged) {
     stop: 'BLOCKED',
     usId: US_ID,
     state: 'BLOCKED',
-    reason: 'A4 整合连续返回空（K7）',
+    reason: 'A4 整合连续返回空',
     stateAfterSuggested: 'BLOCKED',
     next: 'A0 协调恢复；恢复点 A4_RUNNING',
     log,
@@ -612,7 +613,7 @@ if (!v4.passed) {
   }
 }
 
-// 机械生成/复算 ART-43（A4 不自算，D-14）。只在 A4 校验通过后写盘。
+// 机械生成/复算 ART-43（A4 不自算）。只在 A4 校验通过后写盘。
 const cov = await agent(
   [
     '你是 AWF 的确定性校验适配器执行者。执行下面这条命令，把机械生成的覆盖矩阵写入 ART-43：',
@@ -638,7 +639,7 @@ if (!a5) {
     stop: 'BLOCKED',
     usId: US_ID,
     state: 'BLOCKED',
-    reason: 'A5 连续返回空（K7）',
+    reason: 'A5 连续返回空',
     stateAfterSuggested: 'BLOCKED',
     next: 'A0 协调恢复；恢复点 A5_RUNNING',
     log,
@@ -654,7 +655,7 @@ const v5 = await runAdapter({ stage: 'A5', applicable: A.applicableChecks?.a5, p
 push({ stage: 'A5', phase: 'A5 机械校验', detail: v5 ? `passed=${v5.passed}；${(v5.checks ?? []).map((c) => `${c.id}:${c.passed ? 'ok' : 'FAIL'}`).join(' ')}` : '校验返回空' })
 if (!v5) return { status: 'error', error: 'A5 校验适配器返回空', log }
 
-// 结论与校验自洽性：FAIL 必有 blocking open；PASS 必无（§9.7）
+// 结论与校验自洽性：FAIL 必有 blocking open；PASS 必无
 if (!v5.passed && a5.conclusion !== 'FAIL') {
   return {
     status: 'stopped',
@@ -675,7 +676,7 @@ if (a5.conclusion === 'FAIL') {
   const openBlocking = (a5.issues ?? []).filter((i) => i.blocking === true && i.status === 'open')
   const returnTo = [...new Set(openBlocking.map((i) => i.return_to).filter(Boolean))]
 
-  // §9.6：需求问题（规则错/缺/多）→ RETURN_TO_WF1，由 A0 显式交接，禁止嵌套调用
+  // 需求问题（规则错/缺/多）→ RETURN_TO_WF1，由 A0 显式交接，禁止嵌套调用
   if (returnTo.includes('A1') || returnTo.includes('A2')) {
     const handoff = {
       handoff_id: `HO-${US_ID}-${round}`,
@@ -694,7 +695,7 @@ if (a5.conclusion === 'FAIL') {
       usId: US_ID,
       state: 'DESIGN_REVISION',
       orchestration: 'RETURN_TO_WF1',
-      reason: 'A5 判定问题出在需求/范围：WF2 只输出交接包，由 A0 显式恢复 WF1（禁止在 WF2 内嵌套 WF1，D-15）',
+      reason: 'A5 判定问题出在需求/范围：WF2 只输出交接包，由 A0 显式恢复 WF1（禁止在 WF2 内嵌套 WF1）',
       handoff,
       countersSuggested: { baseline_rerun_count: Number(COUNTERS.baseline_rerun_count ?? 0) + 1 },
       stateAfterSuggested: 'DESIGN_REVISION',
@@ -709,7 +710,7 @@ if (a5.conclusion === 'FAIL') {
       stop: 'BLOCKED',
       usId: US_ID,
       state: 'BLOCKED',
-      reason: `设计返工轮次用尽（上限 ${LIMITS.revision_round}）：不是「再试一次」，是升级给人（§9.6）`,
+      reason: `设计返工轮次用尽（上限 ${LIMITS.revision_round}）：不是「再试一次」，是升级给人`,
       disputeRequired: true,
       stateAfterSuggested: 'BLOCKED',
       next: 'A0 在 05-review/DISPUTE.md 写争议报告（分歧点、双方证据、需谁裁决）并向人展示',
@@ -741,7 +742,7 @@ if (a5.conclusion === 'CONDITIONAL_PASS' && openConditions.length > 0) {
     usId: US_ID,
     state: 'CONDITIONAL_RESOLUTION',
     orchestration: 'WF2_WAITING_HUMAN',
-    reason: `CONDITIONAL_PASS 但 ${openConditions.length} 个条件未关闭：条件未关不得进 G3（D-12）`,
+    reason: `CONDITIONAL_PASS 但 ${openConditions.length} 个条件未关闭：条件未关不得进 G3`,
     conditions: openConditions,
     stateAfterSuggested: 'CONDITIONAL_RESOLUTION',
     next: 'A0 组织落实；责任人确认后写 closed_at/closed_by/closed_note，再由 A5 生成新版本重跑 C08',

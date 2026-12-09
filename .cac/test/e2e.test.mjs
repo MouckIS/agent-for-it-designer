@@ -378,7 +378,7 @@ test('手改 Markdown 正文 → C18 FAIL（C18 在 A4 落盘后跑，覆盖全�
   writeFileSync(p, original.replace('render_revision: 1', 'render_revision: 2').replace('# 影响分析', '# 影响分析\n\n手工加的一行'), 'utf8')
   const r = runVerify(['--us', US, '--root', ROOT, '--stage', 'A4', '--applicable', 'S05,D01'])
   const c18 = r.json.checks.find((c) => c.id === 'C18')
-  // render_revision 变化本身合法（C18 不看它）；source_hash 未变所以这里仍应通过 —— 证明 §3.6.2 只比三字段
+  // render_revision 变化本身合法（C18 不看它）；source_hash 未变所以这里仍应通过 —— 证明 C18 只比三字段
   assert.equal(c18.passed, true, 'render_revision 不参与 C18')
   // 真正的手改是让 source_hash 失配
   writeFileSync(p, original.replace(/source_hash: sha256:[0-9a-f]+/, 'source_hash: sha256:0000'), 'utf8')
@@ -426,7 +426,7 @@ test('final 模式 + 图谱落后超 lag_policy → C12 FAIL', () => {
   writeFileSync(p, original, 'utf8')
 })
 
-test('draft 模式下基线失效不拦 C12（§14.4）', () => {
+test('draft 模式下基线失效不拦 C12', () => {
   const p = join(usRoot, '00-workflow/analysis-baseline.yaml')
   const original = readFileSync(p, 'utf8')
   writeFileSync(p, original.replace('lag_commits: 0', 'lag_commits: 99'), 'utf8')
