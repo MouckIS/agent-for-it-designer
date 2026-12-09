@@ -14,7 +14,7 @@
 /plugin install cac-awf --marketplace <owner>/agent-for-it-designer
 
 # 1. 启动（基线六项必须由人提供，run_mode 无默认值）
-/cac-awf:start US-2026-001 <US 链接或路径> --run-mode final --tier T1 --worktree /abs/path/wt
+/cac-awf:start US-2026-001 --run-mode final --tier T1 --worktree /abs/path/wt
 
 # 2. 推进
 /cac-awf:run

@@ -231,7 +231,6 @@ worktree:
 
 ```yaml
 us_id: US-2026-001
-us_ref: <链接或路径>
 run_mode: final               # draft | final（无默认值）
 change_tier: T1
 baseline_id: BASE-001

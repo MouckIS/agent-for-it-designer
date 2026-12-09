@@ -49,8 +49,7 @@ node .cac/lib/verify.mjs --us <US-ID> --manifest
 Workflow({
   name: 'awf-wf1',
   args: {
-    usId: 'US-2026-001',
-    usRef: '<链接或路径>',
+    usId: 'US-2026-001',          // 只需 US 编号；内容由 A1 调 cac-requirement-fetch 取回
     runMode: 'final',            // 必填，无默认值
     changeTier: 'T1',
     maxActions: 8,

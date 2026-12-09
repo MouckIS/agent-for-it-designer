@@ -75,7 +75,7 @@ run_mode={runMode}，change_tier={tier}，产物 status={artifactStatus}
 
 | 阶段 | 只能读 | 禁止读 |
 | --- | --- | --- |
-| A1 | US 标识、`cac-requirement-fetch`、基线 ART-01、L0/L1、已有 `01-source/` | **代码、历史设计文档**（不得把代码现状当需求） |
+| A1 | US 编号、`cac-requirement-fetch`、基线 ART-01、L0/L1、已有 `01-source/` | **代码、历史设计文档**（不得把代码现状当需求） |
 | A2 | `ART-10`、`ART-11`、`ART-01`、适用 `ACTIVE` 规范（≤5 份）、≤20 个能力节点 | **大范围源码**、A3 及之后的产物 |
 | A3 | `ART-20`、`ART-22`、`ART-01`、图谱、仓库代码、运行时能力、`ART-04` | **A4 及之后的产物**（防「按设计找影响」的确认偏差） |
 | A4 | `ART-20/21/22`、`ART-30/31/32`、框架封装知识、项目检查项技能 | **A5 的评审报告**（本轮内） |

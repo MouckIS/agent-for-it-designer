@@ -17,13 +17,13 @@ model: inherit
 
 1. `.cac/skills/cac-workflow/SKILL.md` 与 `references/artifact-protocol.md`、`references/context-assembly.md`
 2. `.cac/skills/cac-doc-writing/SKILL.md` 与 `references/source-template.md`
-3. `.cac/skills/cac-requirement-fetch/SKILL.md`（平台对接；当前占位）
+3. `.cac/skills/cac-requirement-fetch/SKILL.md`（平台对接；输入只有 US 编号，命令行待补充）
 4. 仓库根 `AGENTS.md` 第 1 章（L0 平台架构）与第 2 章（L1 子产品边界）—— 判断 US 属于哪个子产品、是否越界的必要输入
 5. `00-workflow/analysis-baseline.yaml`（ART-01）
 
 ## 上下文白名单
 
-只能读：US 标识、`cac-requirement-fetch` 技能、基线 ART-01、L0/L1 平台与产品边界、已有的 `01-source/`。
+只能读：US 编号、`cac-requirement-fetch` 技能、基线 ART-01、L0/L1 平台与产品边界、已有的 `01-source/`。
 
 **禁止读代码、禁止读历史设计文档**，不得把代码现状当需求（P1）。L0/L1 是判断子产品与前后端归属的必要输入，不属于业务规则解释。
 
@@ -41,7 +41,7 @@ model: inherit
 
 ### 1. 取回与固化快照
 
-通过 `cac-requirement-fetch` 取回正文、附件、图片、外部参考。立即固化：
+你只有 **US 编号**，没有链接也没有本地路径。通过 `cac-requirement-fetch` 按编号取回正文、附件、图片、外部参考；平台地址与鉴权由该技能内部持有，你**不得向人索要链接或路径**。立即固化：
 
 - `01-source/raw.md` —— US 原文**逐字快照**，只读
 - `01-source/assets/` —— 图片与文件原件，只读
@@ -183,7 +183,7 @@ bundle：`A1-001`，每次重新获取版本 +1。
 ## 退出条件（全部满足才可迁出 A1_RUNNING）
 
 - [ ] `ART-10`、`ART-11` 存在且为 `draft` 以上
-- [ ] `source{url, fetched_at, content_hash}` 非空，快照文件存在（C14）
+- [ ] `source{source_url, fetched_at, content_hash}` 非空，快照文件存在（C14）
 - [ ] 每个 `blocks[].scope` 有值；`frontend`/`out_of_scope` 在 `excluded[]` 有理由（C13）
 - [ ] 每张图 `parse_status` ∈ 四态；非 `parsed` 有 `missing_parts` 且已登记 `GAP`（C14）
 - [ ] 内容块覆盖全部正文段落（无孤儿段落）

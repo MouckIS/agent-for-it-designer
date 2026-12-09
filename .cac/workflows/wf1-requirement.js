@@ -1,7 +1,7 @@
 export const meta = {
   name: 'awf-wf1',
   description: 'AWF WF1 · US 信息获取与澄清：Preflight → A1 取回并固化 US（可按附件集合并行分片）→ A2 澄清与结构化 → C13/C14/C01/C02 机械校验 → 澄清停点或 G1 停点。返回可恢复游标，不写全局状态。',
-  whenToUse: '对一个新 US 开始需求获取与澄清时。用法：Workflow({name:"awf-wf1", args:{usId:"US-2026-001", usRef:"<链接或路径>", runMode:"final", changeTier:"T1", baseline:{...}, maxActions:8}})。澄清问题由 A0 向人提问后，用 args.answers 显式恢复；不得靠沉默推进。',
+  whenToUse: '对一个新 US 开始需求获取与澄清时。用法：Workflow({name:"awf-wf1", args:{usId:"US-2026-001", runMode:"final", changeTier:"T1", baseline:{...}, maxActions:8}})。只需给 US 编号：正文、附件与图片由 A1 调 cac-requirement-fetch 按编号取回。澄清问题由 A0 向人提问后，用 args.answers 显式恢复；不得靠沉默推进。',
   phases: [
     { title: 'Preflight', detail: '确定性校验适配器检查基线六项、工作树 head==base、知识层与运行时通道' },
     { title: 'A1 需求获取', detail: 'etp-requirement-collector 取回正文/附件/图片，逐张识读，按内容块判前后端归属' },
@@ -44,7 +44,6 @@ if (!RUN_MODE) {
 
 const CHANGE_TIERS = ['T0', 'T1', 'T2']
 const CHANGE_TIER = CHANGE_TIERS.includes(A.changeTier) ? A.changeTier : 'T1'
-const US_REF = typeof A.usRef === 'string' ? A.usRef : null
 const ROOT = typeof A.root === 'string' ? A.root : 'docs/awf'
 const MAX_ACTIONS = typeof A.maxActions === 'number' && A.maxActions > 0 ? Math.min(Math.floor(A.maxActions), 20) : 8
 const MIN_BUDGET_LEFT = 50000
@@ -136,6 +135,7 @@ function assemblePrompt(spec) {
   const { stage, taskId, instance = null, writeScope, inputs, skills, checks, revision = null } = spec
   return [
     `你是 AWF 的 ${stage} 专业子代理。本任务 ID：${taskId}${instance ? `（实例 ${instance}）` : ''}`,
+    `本 US 编号：${US_ID}`,
     '',
     '## 1. 角色与边界',
     `你只做 ${stage} 的专业工作，产出本阶段产物与结构化摘要。你不能派发其他子代理、不能改全局状态、不能决定返工路径。`,
@@ -282,6 +282,7 @@ async function dispatchA1({ assetsTotal, revision }) {
           checks: ['C13', 'C14'],
           revision,
         }) +
+          `\n\n## 取数方式\n只给你 US 编号 ${US_ID}，没有链接也没有本地路径。按 cac-requirement-fetch 的契约用这个编号取回正文、附件、图片与外部参考；取不到就登记 GAP 或 BLOCKED，**不得向人索要链接或路径**。` +
           (t.shard
             ? `\n\n## 分片约束\n你只负责第 ${t.shard} 份附件集合，识读卡写入 01-source/shards/${t.taskId}.yaml。不得读其他分片的附件，不得声称「下一轮再读」。未覆盖的附件登记 gaps[]。`
             : ''),
@@ -308,7 +309,7 @@ async function dispatchA1({ assetsTotal, revision }) {
         skills: ['cac-requirement-fetch', 'cac-doc-writing'],
         checks: ['C13', 'C14'],
         revision,
-      }),
+      }) + `\n\n## 取数方式\n只给你 US 编号 ${US_ID}，没有链接也没有本地路径。按 cac-requirement-fetch 的契约用这个编号取回；取不到就登记 GAP 或 BLOCKED，**不得向人索要链接或路径**。`,
       { label: `A1 ${t.shard ?? ''} 重试`, phase: 'A1 需求获取', schema: STAGE_SCHEMA },
     )
     retried.push(again)

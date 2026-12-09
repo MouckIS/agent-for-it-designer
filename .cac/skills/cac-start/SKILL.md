@@ -18,13 +18,12 @@ disable-model-invocation: true
 ## 2. 参数
 
 ```text
-cac-start <US-ID> <US 链接或文件路径> --run-mode <draft|final> [--tier <T0|T1|T2>] [--worktree <绝对路径>]
+cac-start <US-ID> --run-mode <draft|final> [--tier <T0|T1|T2>] [--worktree <绝对路径>]
 ```
 
 | 参数 | 必填 | 说明 |
 | --- | --- | --- |
-| `US-ID` | ✅ | 格式 `US-YYYY-NNN` |
-| `US 引用` | ✅ | 平台链接或本地文件路径，透传给 A1 |
+| `US-ID` | ✅ | 格式 `US-YYYY-NNN`。**只需编号**：US 正文、附件与图片由 A1 调 `cac-requirement-fetch` 按编号取回 |
 | `--run-mode` | ✅ | `draft` / `final`。**没有默认值，缺失即拒绝启动** |
 | `--tier` | ❌ | `T0`/`T1`/`T2`，缺省 `T1` |
 | `--worktree` | ✅ | 本 US 的代码工作树绝对路径 |
@@ -118,7 +117,6 @@ mkdir -p docs/awf/<US-ID>/{00-workflow,01-source/assets,02-requirement,03-impact
 ```yaml
 artifact: { id: ART-00, type: workflow-manifest, version: 1 }
 us_id: US-2026-001
-us_ref: <链接或路径>
 run_mode: final
 change_tier: T1
 baseline_id: BASE-001

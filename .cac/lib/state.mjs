@@ -49,12 +49,11 @@ export function writeYaml(path, value) {
 }
 
 /** 初始 manifest（cac-start 用）。基线六项必须由人给，绝不用当前 HEAD 猜（硬性规则 2）。 */
-export function initialManifest({ usId, usRef, runMode, changeTier, baselineId }) {
+export function initialManifest({ usId, runMode, changeTier, baselineId }) {
   if (!STATES.includes('CREATED')) throw new StateError('状态集不一致')
   return {
     artifact: { id: 'ART-00', type: 'workflow-manifest', version: 1 },
     us_id: usId,
-    us_ref: usRef ?? null,
     run_mode: runMode,
     change_tier: changeTier,
     baseline_id: baselineId,

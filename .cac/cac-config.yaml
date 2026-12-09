@@ -101,7 +101,7 @@ paths:
 
   skills.cac-requirement-fetch:
     path: .cac/skills/cac-requirement-fetch/SKILL.md
-    stores: US 平台对接（当前占位，待接平台接口）
+    stores: US 平台对接：按 US 编号取回正文/附件/图片（占位，命令行待补充）
     readers: [A1]
     missing: ignore
 
