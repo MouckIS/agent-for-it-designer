@@ -1,5 +1,17 @@
 # 基于多 Agent 的存量 Spring Boot SaaS 系统需求分析与技术设计工作流
 
+> **版本与实现对应关系**
+>
+> | 项 | 内容 |
+> | --- | --- |
+> | 本文定位 | **唯一保留的设计基线**（其余历史方案已从工作区移除） |
+> | 实现目录 | `.cac/`（插件 `cac-awf`，命令命名空间 `/cac-awf:*`） |
+> | 配置根 | `.cac/cac-config.yaml`（路径与默认值的唯一事实源，见 §3.7） |
+> | 校验适配器 | `.cac/lib/verify.mjs` + `.cac/lib/*.mjs`（零依赖 Node，见 §3.8） |
+> | 自测 | `node .cac/test/run-all.mjs`（181 项） |
+>
+> **关于文中出现的 "V3" / "V2"**：本文在多处引用历史方案的缺陷编号（如 `V3 F-02`、`V3 F-28`、`修正仓库 D18`）作为论证依据。那些方案已归档到 Git 历史，文中引用保留原样以维持论证完整性——它们**不是当前可查的文件**，读到时按"历史评审结论"理解即可，不必回头查证。
+
 ## 0. 阅读约定与全局词汇表
 
 ### 0.1 引用与版本格式
@@ -8,7 +20,8 @@
 | --- | --- |
 | `ART-XX:vN` | 产物编号 + bundle 版本，如 `ART-40:v2` |
 | `A3-001:v2` | bundle ID + 版本，跨阶段引用一律用这种写法 |
-| `ART-XX.yaml` / `ART-XX.md` | 同一 bundle 的事实源与渲染件，**版本必须相同** |
+| `ART-XX`（事实源） | 9 个版本化 YAML，机器判定只读它们（§11.1.1） |
+| `ART-XX`（视图） | 5 份按需渲染的 Markdown，**不版本化、不参与判定**（§11.1.2） |
 | `R-NNN` / `AC-NNN` | 业务规则 / 验收标准 |
 | `IMPACT-NNN` / `EVIDENCE-NNN` / `CONFLICT-NNN` | 影响触点 / 证据 / 冲突 |
 | `DESIGN-NNN` / `ADR-NNN` | 设计项 / 架构决策 |
@@ -16,7 +29,7 @@
 | `SRC-NNN` / `BLK-NNN` / `ASSET-NNN` / `GAP-NNN` | 需求源 / 内容块 / 附件 / 获取缺口 |
 | `US-YYYY-NNN` / `BATCH-NNN` / `BASE-NNN` / `WF-NNN` | US / 批次 / 基线 / 执行记录 |
 
-**编号纪律（R2 的修法）**：编号一旦发布不得复用、不得改义。新增产物只能追加段号（A1 段 1x、A2 段 2x……），不得插号。本版不重排仓库既有编号，只补齐仓库缺失的编号（ART-03、ART-04 已在仓库定义，直接沿用）。
+**编号纪律（R2 的修法）**：编号一旦发布不得复用、不得改义。新增产物只能追加段号（A1 段 1x、A2 段 2x……），不得插号。本版不重排仓库既有编号；被精简的编号（ART-02/03/11/21/22/31/32/41/42/44/51/52）**继续保留其历史含义**，只是不再作为独立产物存在（见 §11.1.2 与 §3.6.2）。
 
 ### 0.2 四层状态（不得混用）
 
@@ -50,7 +63,7 @@
 ### 0.4 术语
 
 - **事实源（Source of Truth）**：YAML 文件。Markdown 是渲染件，不是事实源。
-- **渲染件**：由事实源按模板生成的 Markdown。本期由阶段子代理渲染，Workflow 的确定性校验适配器核验一致性（C18），三期改为确定性渲染器。
+- **人读视图**：由事实源按需渲染的 Markdown，**不是版本化产物**，不参与判定（§3.6.2）。
 - **bundle**：一个阶段的全部产物集合，如 `A3-001`。bundle 内所有文件版本相同。
 - **停点（stop point）**：Workflow 暂停执行并返回可恢复游标的状态。人工等待、达到动作上限和不可恢复异常都是停点；只有人工等待需要用户决定，其余由 A0 按显式恢复指令继续。
 - **机械可判定**：能用字段存在性、集合包含、相等比较、ID 引用闭合算出来的判断。凡是需要"理解语义"的判断都不属于此类。
@@ -100,7 +113,7 @@
 | M1 C 规则通过率 | 通过项数 ÷ 适用项数（按阶段统计） | `workflow-report.md` 的 `{id,passed}` | 一期 | 闸门：100%（不通过不得推进） |
 | M2 引用失效率 | 无效引用数 ÷ 引用总数（`*_ref`/`rule_ids`/`references` 指向不存在或版本不符的条目） | Workflow 引用闭合校验 | 一期 | ≤ 0.02 |
 | M3 覆盖缺口数 | `ART-43` 中 `status≠Covered` 且未写理由的行数 | Workflow 复算矩阵 | 一期 | = 0（有理由不计） |
-| M4 双产物一致率 | 版本与 sha256 一致的文件对数 ÷ 总文件对数 | C18 | 一期 | = 1.00 |
+| M4 事实源哈希自洽率 | `content_hash` 与实际内容一致的事实源数 ÷ 声明了哈希的事实源数 | `SRC-HASH` | 一期 | = 1.00 |
 | M5 独立评审有效性 | A5 报出的"A3 未识别触点"数 ÷ REVIEW 总数 | `ART-50.independent_verification.missed_impacts[]` | 一期 | ≥ 0.15（低于说明评审在复述） |
 | M6 门禁一次通过率 | 首次即 `APPROVED` 的门禁数 ÷ 门禁总数 | `ART-00.approvals` | 一期 | ≥ 0.60（过低说明上游质量差） |
 | M7 回流率 | 发生 `DESIGN_REVISION` 的 US 数 ÷ US 总数 | `ART-00.review_rounds` | 一期 | ≤ 0.30 |
@@ -152,11 +165,13 @@
 
 本工作流运行在 **Claude Code 类 coding agent** 上（兼容 CodeBuddy 等把 `.claude/` 目录约定同步过去的实现）。可用的原语只有四种：
 
+> **实现目录**：本方案的落地实现位于 `.cac/`（插件名 `cac-awf`，命令命名空间 `/cac-awf:*`），由 `.cac/cac-config.yaml` 作为路径与默认值的唯一事实源。文中出现的 `.claude/` 指平台目录约定本身，不是本实现的路径。
+
 | 原语 | 能力 | 限制 |
 | --- | --- | --- |
 | **Main Agent（A0）** | 主线程对话、调用 Workflow、读写工作区、通过操作技能等待并记录人的决定 | 不嵌在 Workflow 内等待人；不替专业 Subagent 产出业务结论 |
 | **Workflow 脚本**（`wf1-requirement.js`、`wf2-design.js`） | 按固定 DAG 调度 `agent()`，并行独立任务，收集结构化结果，执行返工计数，返回停点 | 没有文件系统、网络、定时器；不能阻塞等人；不能嵌套 Workflow；不能凭语义改 DAG |
-| **专业 Subagent**（`.claude/agents/*.md`） | 独立上下文执行一个专业任务，可读写授权的工作区文件 | 不能再派发 Subagent；无持久记忆；单次上下文有限；可能返回 `null` |
+| **专业 Subagent**（`.cac/agents/a1…a5-*.md`） | 独立上下文执行一个专业任务，可读写授权的工作区文件 | 不能再派发 Subagent；无持久记忆；单次上下文有限；可能返回 `null` |
 | **技能与确定性校验适配器** | 技能提供领域规则与模板；适配器读文件、校验 Schema/C 规则、计算 hash，并返回结构化结果 | 技能不是代码，不能自动执行；适配器不是 Agent，不做专业推理，不自行批准或改变全局流程 |
 
 **校验能力的归属**：Workflow 负责“发起检查、消费结果、据此路由”，文件读写与 hash 等操作由 Workflow 的确定性校验适配器完成。它不是 A0 的执行层，也不是第六个专业 Subagent。若当前平台尚无适配器，则该能力属于待建设的 Workflow Runtime，不能借 A0 或临时子代理冒充已实现的确定性校验。
@@ -249,14 +264,14 @@ A0 可以读取产物用于展示和转述，但“读过了”不等于专业�
 | --- | --- |
 | 输入 | WF1 的 `A1/A2 bundle + version`、`G1` 结论（quick 为未评审标记）、代码工作树与运行时通道基线 |
 | 固定主链 | A3 影响分析 → G2（按模式）→ A4 技术设计 → A5 独立评审 → G3（按模式） |
-| 可并行任务 | 同一 A3 的不同模块/触点分片；同一 A4 的数据与契约专项；A5 中相互独立且只读自己输出的评审专题 |
+| 可并行任务 | **A3 按四维度分波次派发**（见 §7.3.1）；同一 A4 的数据与契约专项；A5 中相互独立且只读自己输出的评审专题 |
 | 阶段依赖 | A4 必须消费通过校验且 G2 已处置的影响包；A5 必须消费冻结的 A4 版本；返工后必须重跑受影响下游与 A5 |
 | 结果收集 | 按任务 ID 收集结构化返回并核对完整性；机械合并清单；专业去重、冲突消解和方案整合仍交对应 A3/A4 |
 | 质量检查 | 每阶段执行文件/字段/引用/版本/目录/C 规则检查；A5 的语义评审不能退化成这些机械检查 |
-| 返工循环 | A5 `FAIL` 按 ART-52 定向回 A3 或 A4；需求问题返回 A0，经 WF1 修复后重新进入 WF2；轮次超限停点 |
+| 返工循环 | A5 `FAIL` 按 `ART-50.revision_instructions[]` 定向回 A3 或 A4；需求问题返回 A0，经 WF1 修复后重新进入 WF2；轮次超限停点 |
 | 出口 | `READY_FOR_DELIVERY`、`NEED_HUMAN`、`RETURN_TO_WF1`、`BLOCKED`、`MAX_ACTIONS` |
 
-**并行不等于越序**：A3 各分片可以并行，但 A4 不能在影响基线未稳定时提前开始；A4 专项可以并行，但 A5 必须等待整合设计完成；任何并行分支都不能写同一文件，不能绕过 C 规则和人工门禁。
+**并行不等于越序**：A3 各维度按 §7.3.1 的波次派发（D1 是屏障），但 A4 不能在影响基线未稳定时提前开始；A4 专项可以并行，但 A5 必须等待整合设计完成；任何并行分支都不能写同一文件，不能绕过 C 规则和人工门禁。
 
 ### 2.7 双 Workflow 的全局状态与交接
 
@@ -301,7 +316,7 @@ stateDiagram-v2
 
 | # | 项 | 说明 |
 | --- | --- | --- |
-| 1 | Agent 名、角色与任务 ID | 如 `etp-impact-analyst / A3 / task-03`；多个实例须有唯一任务 ID |
+| 1 | Agent 名、角色与任务 ID | 如 `a3-impact-analyst / A3 / task-03`；多个实例须有唯一任务 ID |
 | 2 | 必读文件**绝对路径** | 含 skill 与 reference，不许写“见上文” |
 | 3 | 输入产物路径与版本 | 如 `02-requirement/requirement-package.yaml(A2-001:v2)` |
 | 4 | 基线、工作树与 `graph.lag_policy` | repo / graph / docs / skills / worktree，均来自人工登记基线 |
@@ -371,7 +386,7 @@ schedule(stage, frozen_inputs):
 
 | 场景 | Workflow 可做 | 必须交给谁 |
 | --- | --- | --- |
-| 多个 A3 分片返回相同触点 | 按 `IMPACT-ID + path:line` 检测重复，生成合并任务 | A3 汇总实例确认专业含义、证据与风险 |
+| 多个 A3 维度返回相同触点 | 按 `IMPACT-ID + path:line` 检测重复，生成合并任务 | A3 整合者确认专业含义、证据与风险 |
 | 数据与契约设计结论冲突 | 检测同一字段/文件/契约被多个任务声明，暂停后续 A5 | A4 整合实例消解并写 ADR |
 | 两个 A5 专题结论不同 | 收集结论和证据，不投票、不取多数 | A5 综合评审；仍无法消解则交人裁决 |
 | A5 `FAIL` | 按 `return_to`、失效清单和轮次重派目标阶段 | 目标 Subagent 修订；A5 独立复审；人处理超限争议 |
@@ -389,7 +404,7 @@ schedule(stage, frozen_inputs):
 | 以“并行”为名提前执行下游 | 消费未冻结输入，产生大量 STALE 产物 | 并行仅限同阶段独立任务，严格检查依赖 |
 | A5 复用 A3 的检索结果 | 共同盲区 | 独立检索 ≥10 次并记录检索词（§9.2） |
 | 把机械 C 规则当专业评审 | 文件齐全但方案可能错误 | 机械校验与 A5 语义评审分别留痕 |
-| 把 Markdown 当唯一产物 | 无法机器校验 | YAML 事实源 + 渲染件（C18） |
+| 把 Markdown 当唯一产物 | 无法机器校验 | YAML 事实源 + 按需渲染视图 |
 | 子代理改别的阶段文件或全局状态 | 版本与责任混乱，可能自我放行 | 只写本任务范围；全局状态仅 A0 操作技能写入 |
 | A0 默认同意或自动关闭人工问题 | 人工门禁失效 | 必须取得实名、明确、可审计的决定 |
 ## 3. 基础设施
@@ -398,12 +413,12 @@ schedule(stage, frozen_inputs):
 
 | ID | 能力 | 形态 | 本期状态 | 不可用时的降级 |
 | --- | --- | --- | --- | --- |
-| INF-01 | 代码图谱（结构 + 调用 + 数据流） | skill + mcp | **依赖外部** | 降级为纯静态检索，结论全部标 `evidence_gap`（§3.2.4） |
+| INF-01 | 代码图谱（结构 + 调用 + 数据流） | skill + mcp | **依赖外部** | 降级为纯静态检索，结论全部标 `evidence_gap`（§3.4） |
 | INF-02 | 规范库（编码规范、SaaS 规范、领域规则） | 仓库内 Markdown，纳入 `ART-01` | 已有 | 缺规范 → `checklist` 置 `not_applicable` 并写理由 |
 | INF-03 | 框架封装知识（公司自研 Starter / 拦截器 / 工具类） | Skill + 仓库文档 | 部分（需补） | A4 只能按通用 Spring 习惯设计，公共封装偏差必须走 ADR |
 | INF-04 | 运行时证据（Trace / SQL 日志 / 配置中心 / 灰度开关只读查询） | skill + mcp | **未建设** | `include_runtime_evidence=off`，相关结论一律 `needs_runtime_confirm` |
 | INF-06 | 规则执行与校验 | WF1/WF2 的确定性校验适配器 + CI 的 JSON Schema 校验 | 待补齐适配器（见 §4.6） | 脚本无法判定的条目转人工，**不得默认通过** |
-| INF-07 | 文档渲染 | 阶段子代理按模板渲染 Markdown | 已有（人工校核） | 渲染件与事实源不一致由 C18 拦截 |
+| INF-07 | 文档渲染 | `verify.mjs --render` 从事实源机械渲染 | 已有 | 视图不参与判定，无需一致性检查 |
 | INF-08 | 代码检索能力 | Grep / Glob / Read / Git（平台内置） | 已有 | — |
 | INF-09 | 回归评测集（历史 US + 人工标注影响集） | 数据集 + 评测脚本 | **二期** | M9/M10 不可用（§1.4） |
 | INF-11 | 契约差异检查 | 对比改动前后的 Controller 签名 / DTO / MQ 消息体 / Feign 接口 | 人工 + 脚本辅助 | 契约类触点必须两侧证据，否则 `evidence_gap` |
@@ -429,9 +444,28 @@ path: docs/spec/tenant-isolation.md
 
 1. **只有 `ACTIVE` 可被引用**。引用 `DEPRECATED`/`DRAFT` 由 C19 判 FAIL。
 2. **`applicable_modules` 必须与本 US 的模块交集非空**才可引用；跨模块引用需在证据里说明理由。
-3. **`content_hash` 参与基线一致性**。规范内容变化等同基线变化，触发 `/etp-awf-rerun` 的 `checklist` 类型。
+3. **`content_hash` 参与基线一致性**。规范内容变化等同基线变化，触发 `/cac-awf:rerun` 的 `checklist` 类型。
 
+### 3.3 基线有效性：单一定义（C12 的判定口径）
 
+C12 说"`final` 下基线有效"，"有效"只按本节判定，别处不得另立口径。`ART-01` 必须同时满足以下四项：
+
+| # | 条件 | 判据 |
+| --- | --- | --- |
+| 1 | 工作树与基线同源 | `worktree.head_commit == repository.base_commit`，且工作树路径真实存在（`git worktree list` 可见） |
+| 2 | 图谱未失效 | `knowledge_graph.commit` 等于 `base_commit`，或落后未超 `lag_policy` **且**差异未命中已分析触点（见 §12.6 的 `none` 类型） |
+| 3 | 被引用资料全部有效 | `documentation` / `skills` / 规范文档全部 `status=ACTIVE`，且 `content_hash` 与磁盘一致（§3.2） |
+| 4 | 无未复核证据 | 不存在 `reference_unverified` 级别的证据（§4.5） |
+
+任一条不满足 → **不得进入 A1**，`run_mode=final` 下也不得交付。四条中第 2 条最易误判：**图谱只落后但差异不命中已分析触点时，允许继续并登记 `superseded_commits[]`**，不要因为版本号不同就一律判失效——那会让活跃仓库里的 `final` 长期不可达。
+
+### 3.4 证据不可解析时的降级链
+
+参考性说明（详细规则见 §4.5）：`graph_proven` 无法复核到 `file:line` 时降 `heuristic`；运行时通道未登记时降 `needs_runtime_confirm`；两者都不可得时写 `evidence_gap` 四要素。**降级必须留痕，且不改变门禁结论**（§13.3）。
+
+### 3.5 知识层的三级归属
+
+L0/L1 来自 `AGENTS.md` 第 1、2 章（`missing: block-creating`）；L2 来自 `docs/knowledge/modules/<module>.md`，按 `applicable_modules` 命中才读（`missing: evidence-gap`）；术语表 `docs/knowledge/etp/glossary.md` 由 A2/A4 读（`missing: evidence-gap`）。路径与缺失行为一律登记在配置根 `paths`（§3.7），不在正文重复。
 
 ### 3.6 双产物纪律与 `source_hash`
 
@@ -459,21 +493,89 @@ artifact:
   rendered_from: docs/awf/US-2026-001/04-design/technical-design-package.yaml
 ```
 
-#### 3.6.2 C18 的判定（可执行）
+#### 3.6.2 C18 已退役（视图不再版本化）
 
-```text
-C18 = (render.version == source.version)
-   && (render.source_hash == source.content_hash)
-   && (render.artifact.id == source.artifact.id)
-```
+原判定是「渲染件的 `source_hash` 等于事实源的 `content_hash`」，用来抓「有人手改了 Markdown」。视图降为按需渲染后**没有 `source_hash` 字段**，这条规则失去判定对象，因此从 `pre_gate` 集合中移除，`CHECK_IMPL` 也不再登记它。
 
-三项都是**具名字段比较**，不涉及两个文件的字节哈希。`render_revision` 不参与 C18。
+**编号保留、不复用**——这是 §0.1 编号纪律的要求。它的历史含义仍可查，只是不再执行。
+
+**原本由它兼管的风险没有消失，而是换了防线**：
+
+| 原风险 | 现在由谁接 |
+| --- | --- |
+| 手改 Markdown 让内容与事实源不符 | 视图不参与任何判定，改它既不让检查变红也不让它变绿；判定只读事实源 |
+| 事实源被手改却没重算 `content_hash` | 新增自检项 `SRC-HASH`（A2–A5 每阶段跑），复算哈希并与声明值比对 |
 
 #### 3.6.3 三条渲染纪律
 
-1. Markdown **只能**由 YAML 渲染，不得手工编辑正文（手工改会被 C18 的 `source_hash` 失配抓到）。
-2. 改 YAML 必须重渲染并把 `version` 递增；只重渲染不改内容时 `render_revision` 递增、`version` 不变。
-3. `01-source/raw.md` 与 `01-source/assets/` **只读**，任何修正都必须重新获取并生成新版本（V3 §3.11 已提，本版落到 C14 与 `/etp-awf-rerun` 的 `source` 类型）。
+1. 视图由 `--render` 生成，禁止手工编辑正文（改了下次渲染就没了）。
+2. 改内容只能改事实源，并把事实源的 `version` 递增；重渲染不再需要，也不再触发下游失效。
+3. `01-source/raw.md` 与 `01-source/assets/` **只读**，任何修正都必须重新获取并生成新版本（落到 C14 与 `/cac-awf:rerun` 的 `source` 类型）。
+
+### 3.7 配置根：路径与默认值的唯一事实源
+
+规范路径、默认值、预算、证据下限、轮次上限、门禁 SLA 全部登记在一个文件里（`.cac/cac-config.yaml`，`kind: cac-config`），**不在脚本、prompt 或文档正文里重复写第二份**。
+
+| 段 | 内容 | 谁读 |
+| --- | --- | --- |
+| `paths` | 每个被流程读取的文件：`path` + `stores`（装什么）+ `readers`（谁读）+ **`missing`（缺失时怎么办）** | A0 装配、各阶段子代理、适配器 |
+| `defaults` | `run_mode: null`（**无默认值**）、`change_tier: T1`、`max_actions: 8` / `cap: 20`、`budget_floor`、`risk_default: MEDIUM` | Workflow、适配器 |
+| `change_tier` | T0/T1/T2 各自裁掉什么深度（`a3_retrieval_max`、`a5_layer2_sampling`、`single_approver`、`sla_half`…） | A3/A4/A5、门禁 |
+| `budgets` | `a1_images_per_instance: 30`、A5 独立检索下限（总 10 次 + 四类各 1）、`file_changes_max: 25`、`new_files_max: 3` | A1/A4/A5、适配器 |
+| `evidence` | 各风险等级的最少证据数、`hard_types`、`mandatory_types`、`gap_ratio_limit: 0.3` | 适配器、A5 |
+| `limits` | `baseline_rerun: 1`、`impact_rerun: 1`、`revision_round: 2`、`evidence_retry: 2`、`agent_null_retry: 1` | Workflow |
+| `gate_sla` | G1/G2/G3 的 `days` 与 `escalate_after_days` | 门禁 |
+| `change_classes` | 12 类变化的 `rerun_from` / `gates` / `semantic` | 重跑判定 |
+| `artifact_header` / `spec_doc_required_fields` | 产物公共头与规范文档必填字段 | 适配器 |
+
+**`missing` 的五个取值**（每个路径项必须声明，不得省略）：
+
+| 取值 | 含义 |
+| --- | --- |
+| `block-creating` | 停在工作流创建阶段（`CREATED`），不得开始 A1 |
+| `block-stage` | 该阶段不可执行，置 `BLOCKED` |
+| `block-artifact` | 该产物不得产出，置 `BLOCKED` |
+| `evidence-gap` | 结论降级，记 `evidence_gap` / `needs_runtime_confirm` 继续 |
+| `fallback-skeleton` | 用内建最小骨架，并在 ART-03 记 `template_missing` |
+
+**三条硬规则**：
+
+1. **`run_mode` 没有默认值**。它是风险态度而非技术参数，`cac-config.yaml` 里显式写 `run_mode: null`（不是"取代码默认"）；缺失即拒绝启动。
+2. **缺文件不是"降级"，是缺陷**。适配器在第 1、2 步校验时判 fail；代码内建默认值只在该文件**缺键**时逐键回落，不整体回落。
+3. **新增一个可配置项 = 加一行**；新增一个被读取的文件 = 加一行 `paths`。加一条平台能力、一条 D/I 检查项、一个运行时查询模板，都不应改任何 `.js` / `.mjs`。
+
+### 3.8 确定性校验适配器（实现形态与 CLI）
+
+适配器不是 Agent，不做专业推理，不自行批准，也不改变全局流程。实现为**零 npm 依赖**的 Node 脚本（目标仓库是 Java 项目，不该为它装 `node_modules`；YAML 子集自行实现）。
+
+```bash
+# 校验某阶段（退出码 0 = 通过，1 = 有规则 FAIL，2 = 输入错误）
+node .cac/lib/verify.mjs --us US-2026-001 --stage A3
+
+# 只生成/复算覆盖矩阵（不写盘）
+node .cac/lib/verify.mjs --us US-2026-001 --coverage
+
+# 机械生成并写入 ART-43（仅 A4；保留 A4 写的 note）
+node .cac/lib/verify.mjs --us US-2026-001 --stage A4 --write-coverage
+
+# 只读 manifest 摘要
+node .cac/lib/verify.mjs --us US-2026-001 --manifest
+
+# 列出 C01–C20 与阶段归属
+node .cac/lib/verify.mjs --list-checks
+```
+
+输出 `VERIFY_SCHEMA`：`{passed, stage, checks[], failures[], pendingHuman[], coverage, stateAfterSuggested: null}`。
+
+**三条纪律**（与本方案 §4.6.3 一一对应，此处落到实现）：
+
+| 纪律 | 实现 |
+| --- | --- |
+| 判不了 → 不默认通过 | 进 `pendingHuman`，门禁里要求审批人逐条给结论 |
+| 空集通过 → 标记 | `vacuous: true`，避免"没检查"被读成"检查通过" |
+| 适配器不提状态迁移 | `stateAfterSuggested` 恒为 `null`；路由由 Workflow 的固定表决定 |
+
+**C04/C10 是 `post_gate`**：它们需要 `approvals` 才能判，不能在阶段落盘时跑。`C12` 属于"每次迁移前全量重跑"，`C16` 只在批次模式适用——所以两者都不在"落盘后"那张表里（见 §4.6.2）。
 
 ---
 
@@ -511,14 +613,14 @@ C18 = (render.version == source.version)
 | C09 | A2–A5 的 `*_ref` 与当前上游版本一致；`*_text` 类重渲染可豁免 | A | pre_gate | 版本串味 |
 | C10 | 关键人工修改后，对应门禁已重新确认，且 `decided_at` 晚于修改时间 | A | **post_gate** | 人工改动未复核 |
 | C11 | 每个 DESIGN 的 impact 引用有效且可回溯到规则；每个文件变更都挂 DESIGN 与 IMPACT | A | pre_gate | 无依据设计 |
-| C12 | 所有产物 `baseline_id` 一致；`final` 下基线有效（§3.2.3 的单一定义） | A | pre_gate | 基线失效 |
+| C12 | 所有产物 `baseline_id` 一致；`final` 下基线有效（§3.3 的单一定义） | A | pre_gate | 基线失效 |
 | C13 | ART-10 每个内容块有 `scope`；`frontend`/`out_of_scope` 在 `excluded[]` 给理由；图片独有信息（接口/字段/枚举/错误码）已单独成块，不得因整图判为前端而整体归 `frontend` | B | pre_gate | 内容被静默丢弃 |
 | C14 | ART-10 的 `source` 含 `source_url`/`fetched_at`/`content_hash` 且快照文件存在；每个 `assets[]` 的 `path` 存在非空；`type=image` 的 `parse_status` ∈ 四态并带 `text`/`description`/`confidence`；非 `parsed` 时 `missing_parts` 非空且已登记 `gap` | A | pre_gate | 来源不可追溯 |
 | C15 | 适用当前阶段的检查项全部有结论；`not_applicable` 均有理由 | A | pre_gate | 检查项漏执行 |
 | C16 | 批次模式下触点重叠的 US 均已在 `ART-04` 登记并以 `depends_on` 或 `conflicts_with` 处理 | A | pre_gate | 跨 US 冲突未登记 |
-| **C17** | **覆盖矩阵 `ART-43` 的每一行可复算**：`ref_id` 存在于上游、`design_id` 存在于 `designs[]`、`section` 能在 `ART-41` 中定位；`status=Missing` 的行必须有 `note` | A | pre_gate | 覆盖矩阵是自述 |
-| **C18** | **双产物一致**：`version` 相等、`source_hash == source.content_hash`、`artifact.id` 相等（§3.6.2） | A | pre_gate | 人批的不是机器跑的 |
-| **C19** | **引用文档 `status=ACTIVE`**；`applicable_modules` 与本 US 模块交集非空（§3.3） | A | pre_gate | 引用过期规范 |
+| **C17** | **覆盖矩阵 `ART-43` 的每一行可复算**：`ref_id` 存在于上游、`design_id` 存在于 `ART-40.designs[]`、`section` 与 `designs[].section` 一致；`status=Missing` 的行必须有 `note` | A | pre_gate | 覆盖矩阵是自述 |
+| ~~C18~~ | **已退役**：视图不再版本化，无可对账字段（§3.6.2）。编号保留不复用 | — | — | — |
+| **C19** | **引用文档 `status=ACTIVE`**；`applicable_modules` 与本 US 模块交集非空（§3.2） | A | pre_gate | 引用过期规范 |
 | **C20** | **迁移与回滚成对**：`migration.required=true` 时 `migration.rollback` 非空且 `rollback.data_rollback` 非空；DDL 含不可逆操作（DROP/TRUNCATE/改类型）时必须有人工签署的 `risk_acceptance` | B | pre_gate | 迁移不可回滚 |
 
 ### 4.3 规则的可执行断言
@@ -634,7 +736,7 @@ due: 2026-12-01
 
 | 时机 | 跑哪些 |
 | --- | --- |
-| 阶段产物落盘后 | 该阶段的 `pre_gate` 规则（A1→C13/C14；A2→C01/C02；A3→C03；A4→C05/C06/C07/C11/C15/C17/C18/C19/C20；A5→C08/C09/C12/C15） |
+| 阶段产物落盘后 | 该阶段的 `pre_gate` 规则（A1→C13/C14；A2→C01/C02；A3→C03；A4→C05/C06/C07/C11/C15/C17/C19/C20；A5→C08/C09/C12/C15）+ `SRC-HASH` 自检 |
 | 门禁通过后 | `post_gate` 规则（C04/C10） |
 | 状态迁移前 | 全量重跑适用子集（防"上次通过了这次不算"） |
 
@@ -667,18 +769,18 @@ due: 2026-12-01
 | 划分内容块并判定前后端归属 | 评价需求好坏 |
 | 登记获取缺口 `GAP-NNN` | 修改 US 原文 |
 
-**上下文白名单**：A1 只能读 US 标识、`etp-requirement-fetch` 技能、基线 `ART-01`、L0/L1 平台与产品边界、已有的 `01-source/`。**禁止读代码、禁止读历史设计文档**，不得把代码现状当需求。L0/L1 是判断子产品与前后端归属的必要输入，不属于业务规则解释。
+**上下文白名单**：A1 只能读 US 标识、`cac-requirement-fetch` 技能、基线 `ART-01`、L0/L1 平台与产品边界、已有的 `01-source/`。**禁止读代码、禁止读历史设计文档**，不得把代码现状当需求。L0/L1 是判断子产品与前后端归属的必要输入，不属于业务规则解释。
 
 ### 5.2 产物
 
 | 产物 | 文件 | 内容 |
 | --- | --- | --- |
-| ART-10 | `01-source/source-package.yaml` | 来源元数据、内容块、附件索引、缺口 |
-| ART-11 | `01-source/backend-scope.md` | 后端范围清单（固定 10 章，见 §5.6） |
+| **ART-10**（唯一事实源） | `01-source/source-package.yaml` | 来源元数据、内容块、附件索引、缺口、**`backend_scope` 段**（固定 10 章，见 §5.6） |
+| ART-11（视图） | `01-source/backend-scope.md` | 由 `--render ART-11` 从 ART-10 生成，**不手工写** |
 | 快照 | `01-source/raw.md` | US 原文逐字快照，**只读** |
 | 附件 | `01-source/assets/` | 图片与文件原件，**只读** |
 
-bundle：`A1-001`，每次重新获取版本 +1。
+bundle：`A1-001`，每次重新获取版本 +1。**一个 bundle 只有一个文件**——后端范围与快照元数据同写 `source-package.yaml`，A1 一次落盘即可，不再有「YAML 改完还要重渲染 Markdown 再对账」的往返。
 
 ### 5.3 多模态图片识读协议
 
@@ -802,7 +904,7 @@ gaps:
 
 `impact` 里出现"影响后端判断"的缺口，A1 不得标记完成，必须 `BLOCKED` 等人工。
 
-### 5.6 ART-11 的固定 10 章
+### 5.6 `backend_scope` 的固定 10 章（原 ART-11）
 
 1. 需求来源
 2. 快照信息
@@ -819,7 +921,7 @@ gaps:
 
 **退出条件（全部满足才可迁出 A1_RUNNING）**：
 
-- [ ] `ART-10`、`ART-11` 存在且为 `draft` 以上
+- [ ] `ART-10` 存在且为 `draft` 以上（ART-11 是视图，不作退出条件）
 - [ ] `source{url, fetched_at, content_hash}` 非空，快照文件存在（C14）
 - [ ] 每个 `blocks[].scope` 有值；`frontend`/`out_of_scope` 在 `excluded[]` 有理由（C13）
 - [ ] 每张图的 `parse_status` ∈ 四态；非 `parsed` 有 `missing_parts` 且已登记 `GAP`（C14）
@@ -842,15 +944,14 @@ A1 **不设人工门禁**。G1 在 A2 之后（因为要审批的是"结构化�
 | 记录存量行为 `baseline_behavior[]` | 把代码现状当需求 |
 | 产出待确认问题 `OQ-NNN` 与决策 `DEC-NNN` | 自行确认推断项 |
 
-**上下文白名单**：`ART-10`、`ART-11`、`ART-01`、适用的 `ACTIVE` 规范（≤5 份）、≤20 个能力节点。**禁止大范围读源码**，禁止读 A3 及之后的产物。
+**上下文白名单**：`ART-10`（含 `backend_scope`）、`ART-01`、适用的 `ACTIVE` 规范（≤5 份）、≤20 个能力节点。**禁止大范围读源码**，禁止读 A3 及之后的产物。
 
 ### 6.2 产物
 
-| 产物 | 文件 |
-| --- | --- |
-| ART-20 | `02-requirement/requirement-package.yaml` |
-| ART-21 | `02-requirement/requirement-clarification.md` |
-| ART-22 | `02-requirement/decision-log.yaml` |
+| 产物 | 文件 | 内容 |
+| --- | --- | --- |
+| **ART-20**（唯一事实源） | `02-requirement/requirement-package.yaml` | 规则、AC、**`decisions[]` / `deferred[]`（原 ART-22 决策记录）**、OQ、冲突、术语校验 |
+| ART-21（视图） | `02-requirement/requirement-clarification.md` | 由 `--render ART-21` 生成，**不手工写** |
 
 ### 6.3 规则字段
 
@@ -928,22 +1029,24 @@ open_questions:
 
 | 产物 | 为什么批它 |
 | --- | --- |
-| `ART-11`（后端范围） | 人批的是"哪些做、哪些不做" |
-| `ART-20`（结构化需求） | **这是机器后续真正消费的东西**，批它才等于批了需求 |
-| `ART-22`（决策记录） | 待定项的确认 |
+| `ART-20.backend_scope` | 人批的是"哪些做、哪些不做" |
+| `ART-20`（结构化需求包） | **这是机器后续真正消费的东西**，批它才等于批了需求 |
+| `ART-20.decisions[]` / `deferred[]` | 待定项的确认（原 ART-22，已并入） |
 
-**十条阻断项（任一命中不得通过）**：
+**十条阻断项（任一命中不得通过）**。每条有稳定 ID，门禁预览与审批记录一律用 ID 引用，不写自然语言描述——否则"这条待定"无法被机械统计：
 
-1. 有 `rules[]` 无 `source.type` 或 `source.reference`
-2. 有 `rules[]` 无对应 `AC`
-3. 存在 `inferred` + `confirmation_required=true` + `confirmed`
-4. 存在 `blocking: true` 的 `OQ` 且 `status: open`
-5. 存在 `decision_status: pending` 且未列入待定清单、无责任人
-6. 后端范围清单为空，或 `scope: unknown` 未处置
-7. `CONFLICT` 未处理
-8. `scope=unknown` 或 `excluded[]` 无理由
-9. `scope_errors[]` 未关闭
-10. `gaps[]` 未逐条处理且影响后端判断
+| ID | 阻断项 |
+| --- | --- |
+| `G1-B01` | 有 `rules[]` 无 `source.type` 或 `source.reference` |
+| `G1-B02` | 有 `rules[]` 无对应 `AC` |
+| `G1-B03` | 存在 `inferred` + `confirmation_required=true` + `confirmed` |
+| `G1-B04` | 存在 `blocking: true` 的 `OQ` 且 `status: open` |
+| `G1-B05` | 存在 `decision_status: pending` 且未列入待定清单、无责任人 |
+| `G1-B06` | 后端范围清单为空，或 `scope: unknown` 未处置 |
+| `G1-B07` | `CONFLICT` 未处理 |
+| `G1-B08` | `scope=unknown` 或 `excluded[]` 无理由 |
+| `G1-B09` | `scope_errors[]` 未关闭 |
+| `G1-B10` | `gaps[]` 未逐条处理且影响后端判断 |
 
 **通过时的分工（A0、WF1、A2 不得互相替代）**：
 
@@ -982,15 +1085,15 @@ open_questions:
 | 判定影响类型与风险等级 | 决定是否接受风险（人） |
 | 登记跨 US 冲突与证据缺口 | 评价需求合理性（A2） |
 
-**上下文白名单**：`ART-20`、`ART-22`、`ART-01`、图谱、仓库代码、运行时能力（若可用）、`ART-04`。**不得读 A4 及之后的产物**（防止"按设计找影响"的确认偏差）。
+**上下文白名单**：`ART-20`（含 `decisions[]`）、`ART-01`、图谱、仓库代码、运行时能力（若可用）、`ART-04`。**不得读 A4 及之后的产物**（防止"按设计找影响"的确认偏差）。
 
 ### 7.2 产物
 
-| 产物 | 文件 |
-| --- | --- |
-| ART-30 | `03-impact/impact-package.yaml` |
-| ART-31 | `03-impact/impact-analysis.md` |
-| ART-32 | `03-impact/evidence-manifest.yaml` |
+| 产物 | 文件 | 内容 |
+| --- | --- | --- |
+| **ART-30**（唯一事实源） | `03-impact/impact-package.yaml` | 触点、**`impacts[].evidence[]`（原 ART-32 证据清单）**、`evidence_gaps[]`、检索留痕、冲突 |
+| ART-31（视图） | `03-impact/impact-analysis.md` | 由 `--render ART-31` 生成，**不手工写** |
+| 分片 | `03-impact/shards/D1–D4.yaml` | 四维度并行中间件，整合后并入 ART-30 |
 
 ### 7.3 分析七步（顺序不可颠倒）
 
@@ -1005,6 +1108,48 @@ open_questions:
 | 7 | 风险分级（RSK 规则）+ 冲突检测 | `risk` / `CONFLICT` | 最后算，因为依赖前面全部结果 |
 
 **第 3 步不可跳过**：图谱说"这里引用了 X"，代码里可能已经删了；图谱说"没有别的调用方"，可能有反射/SPI。凡未经代码复核的图谱结论，`evidence.type` 只能是 `heuristic`，不能是 `graph_proven`。
+
+### 7.3.1 四维度拆分与波次派发
+
+A3 的并行**按影响维度拆，不按模块拆**。两者正交：按模块分片解决的是"广度"（同一类判断多做几份）；按维度拆分解决的是"深度与盲区"（四类判断各由专职角色负责，谁漏了会留痕）。
+
+| 维度 | 负责范围 | 独占的横向类别 | 必做步骤（缺一即 FAIL） |
+| --- | --- | --- | --- |
+| **D1 业务影响** | 页面/功能入口、完整业务操作涉及的接口、上下游业务流程、跨角色/跨组织/跨租户操作、必须保持的历史业务行为 | — | `entry_point_mapping`、`static_review`、`baseline_compare` |
+| **D2 代码影响** | 直接与间接调用者、接口实现、父类子类与动态分派、跨模块依赖、Spring 注入与事件监听、定时任务/反射/注解扫描等间接调用、受影响的测试代码 | — | `blast_radius`、`static_review` |
+| **D3 数据与接口影响** | REST 契约、Dubbo 接口与消费者、DTO/VO、数据库表结构索引约束、MQ 生产与消费、Redis Key 与失效机制、MinIO 等外部存储 | `db`、`cache`、`mq`、`api` | `static_review`、`horizontal_check` |
+| **D4 非功能及运行影响** | 权限与租户隔离、事务边界、幂等与并发、性能与容量、日志指标 Trace、历史数据兼容 | `permission`、`tenant` | `static_review`、`baseline_compare`、`horizontal_check` |
+| **整合者** | 归并四份分片、去重、分配正式触点 ID、重算风险、交叉校验、写 `ART-30/31/32` | — | `risk_and_conflict` |
+
+**波次（不可乱序）**：
+
+```text
+wave 1  D1 业务影响            ← 必须先完成：规则→入口映射
+wave 2  D2 / D3 / D4 并行      ← 读 D1 的入口清单，不得各自从代码反推入口
+wave 3  整合者                 ← 读四份分片，归并 + 交叉校验 + 重算风险
+```
+
+**为什么 D1 是屏障**：七步第 1 步是"从需求找代码，不从代码找需求"。若 D2/D3/D4 与 D1 同时启动，它们会各自从代码搜索起步，正是这条规则明令禁止的方向。所以 D2/D3/D4 的输入**必须包含** D1 的 `03-impact/shards/D1.yaml`。
+
+**同一波次的分片互相不可读**：D2/D3/D4 各写各的，不得读兄弟分片的输出（避免循环引用与互相抄结论）；只有整合者读全部。
+
+**横向六类每类只归一个维度**：`db`/`cache`/`mq`/`api` 归 D3，`permission`/`tenant` 归 D4，其它维度不得再写，避免顶层计数失真。"没查"与"查了没有"是不同的事实，六类必须逐项留痕。
+
+**维度状态**：`produced` / `degraded` / `failed`。**`failed` 不得当作已完成**——它意味着缺一整类影响，整合者必须据此降置信或阻断。
+
+**整合者必须做的五项交叉校验**：
+
+| 类型 | 含义 | 是否必做 |
+| --- | --- | --- |
+| `requirement_code_match` | 需求依据与代码证据是否匹配 | **必做**，缺失即 FAIL |
+| `duplicate_impact` | 多个维度报出同一触点 | 有则处理 |
+| `evidence_conflict` | 两个维度对同一位置的结论相反 | 有则交人裁决 |
+| `dimension_gap` | 某条规则没有任何维度认领 | 有则补维度 |
+| `business_graph_gap` | 业务图谱不可用导致业务链路结论降级 | 有则登记缺口 |
+
+**业务链路结论的知识来源**（`business_graph` / `l0_l1` / `code_entry_mapping` / `unavailable`）：只有 `business_graph` 才是权威业务链路源。非 `business_graph` 时**不得给出高置信业务链路结论**，且必须登记 `business_graph_gap`。这条与 AGENTS.md 第 4 章（图谱尚未实现）直接对应——当前实际取值多为 `code_entry_mapping` 或 `l0_l1`。
+
+> **实现侧事实源**：维度集合、必做步骤与横向归属的唯一事实源是 `.cac/lib/constants.mjs` 的 `A3_DIMENSIONS`；本节只解释"每个角色做什么"，改维度集合改那里。
 
 ### 7.4 触点字段
 
@@ -1057,16 +1202,18 @@ impacts:
 
 ### 7.7 G2 门禁
 
-**审批对象**：`ART-31`（影响分析）、`ART-32`（证据清单）、**`ART-30`（影响包）**。
+**审批对象**：`ART-30`（影响包）——它同时是影响分析、证据清单与缺口的唯一事实源。人读时可先 `--render ART-31`。
 
-> **修正仓库 D18**：仓库 G2 只批 `ART-31/32`（Markdown + 证据清单），漏了机器消费的 `ART-30`。与 G1 同理：人批的和机器跑的不是同一份。
+> **修正仓库 D18**：仓库 G2 只批 `ART-31/32`（Markdown + 证据清单），漏了机器消费的 `ART-30`。精简后这个问题**从结构上消失**：三类内容本来就是同一份文件，批 `ART-30` 即等于全批。
 
 **四条阻断项**：
 
-1. `BLOCKER` 未经人工确认
-2. `BLOCKER` / `HIGH` 且 `evidence_gap` 非空，未补证也未记入 `accepted_gaps`
-3. `mandatory` 无有效证据
-4. 高风险缺口未处理
+| ID | 阻断项 |
+| --- | --- |
+| `G2-B01` | `BLOCKER` 未经人工确认 |
+| `G2-B02` | `BLOCKER` / `HIGH` 且 `evidence_gap` 非空，未补证也未记入 `accepted_gaps` |
+| `G2-B03` | `mandatory` 无有效证据 |
+| `G2-B04` | 高风险缺口未处理 |
 
 **必须确认的六项**：
 
@@ -1116,13 +1263,12 @@ accepted_gaps:
 
 ### 8.2 产物
 
-| 产物 | 文件 |
-| --- | --- |
-| ART-40 | `04-design/technical-design-package.yaml` |
-| ART-41 | `04-design/technical-design.md` |
-| ART-42 | `04-design/adrs/*.yaml`（每个 ADR 一个文件） |
-| ART-43 | `04-design/design-coverage.yaml` |
-| ART-44 | `04-design/expected-file-changes.yaml` |
+| 产物 | 文件 | 内容 |
+| --- | --- | --- |
+| **ART-40**（唯一事实源） | `04-design/technical-design-package.yaml` | 设计项、**`adrs[]`（原 ART-42）**、**`file_changes[]`（原 ART-44）**、迁移回滚、检查项 |
+| ART-41（视图） | `04-design/technical-design.md` | 由 `--render ART-41` 生成，**不手工写** |
+| ART-43 | `04-design/design-coverage.yaml` | 适配器机械生成；A4 只写 `note` |
+| 分片 | `04-design/shards/data.yaml`、`contract.yaml` | 数据/契约专项中间件 |
 
 ### 8.3 DESIGN 字段
 
@@ -1292,7 +1438,7 @@ rows:
 ### 8.10 A4 的退出条件
 
 - [ ] `ART-40/41/42/43/44` 存在
-- [ ] C05、C06、C07、C11、C15、C17、C18、C19、C20 通过
+- [ ] C05、C06、C07、C11、C15、C17、C19、C20 通过
 - [ ] 每个 `mandatory` 触点都有 `designs[].impact_refs` **且** 有 `file_changes[].impact_refs`
 - [ ] 每个 `DESIGN` 被至少一个 ADR 覆盖
 - [ ] 契约类触点有兼容策略
@@ -1392,8 +1538,22 @@ conditions:
 | 需求问题（规则错/缺/多） | WF2 返回 `RETURN_TO_WF1`，A0 显式恢复 WF1 | A2（范围错误回 A1） | `baseline_rerun_count` | 1 |
 | 影响遗漏 | WF2 定向重派，重跑受影响下游 | A3 | `impact_rerun_count` | 1 |
 | 设计问题 | WF2 定向重派，随后重新整合并交 A5 | A4 | `revision_round` | 2 |
+| 证据反复取不到 | A3 自环补证 | A3 | `evidence_retry_count` | 2 |
+| 子代理空返回 | 同输入重试一次 | 同阶段 | `agent_null_retry` | 1 |
 
-A5 只提交修订指令，不自行启动返工；A0 只负责跨 Workflow 交接，不决定专业修订内容。超过上限 → `BLOCKED` + 写 `05-review/DISPUTE.md`（争议报告：分歧点、双方理由、需要谁裁决），A0 向人展示并等待明确裁决。**不是“再试一次”，是“升级给人”。**
+A5 只提交修订指令，不自行启动返工；A0 只负责跨 Workflow 交接，不决定专业修订内容。超过上限 → `BLOCKED` + 写 `05-review/DISPUTE.md`（争议报告：分歧点、双方理由、需要谁裁决），A0 向人展示并等待明确裁决。**不是"再试一次"，是"升级给人"。**
+
+> **⚠️ 已知缺口（待实现补齐）**：上表只覆盖**由 A5/WF2 内部触发**的返工，**没有覆盖三道门禁的人工退回**。G1/G2/G3 被 `REJECTED` 后按 `rejected_to` 回到 A1–A4，**既不计数也无上限**——人工退回可以无限循环，绕开了 §1.2"不无限返工"的目标。
+>
+> 补齐口径（与 `cac-config.yaml` 的 `limits` 段对齐后落地）：
+>
+> | 计数器 | 计入事件 | 建议上限 |
+> | --- | --- | --- |
+> | `g1_rejection_count` | G1 `REJECTED` | 3 |
+> | `g2_rejection_count` | G2 `REJECTED` | 3 |
+> | `g3_rejection_count` | G3 `REJECTED` | 2 |
+>
+> 超限一律 `BLOCKED` + `DISPUTE.md`，不得自动继续。当前实现与本文均未落此项，属**双方共同缺口**。
 
 ### 9.7 A5 的退出条件
 
@@ -1411,9 +1571,10 @@ A5 只提交修订指令，不自行启动返工；A0 只负责跨 Workflow 交�
 | 纪律 | 说明 |
 | --- | --- |
 | **只有 A0 通过操作技能能写审批记录** | 人作出决定后由 A0 记录（K9）。A1–A5 与 Workflow 都不能写 `APPROVED`，A5 不能给自己放行。 |
+| **操作技能不得由模型自主调用** | 六个操作技能（`start` / `run` / `gate` / `status` / `rerun` / `batch`）必须带 `disable-model-invocation: true`：**模型不能自行触发它们，只有用户能通过斜杠命令调用**。这不是性能限制，是门禁的物理前提——若模型能自己调 `gate`，就能自己给自己放行，P6（人工最终决策）立刻失效。领域技能（`cac-workflow`、`cac-design-review` 等）**不得**带该字段，它们需要被模型按 description 加载。 |
 | **审批人必须是真实姓名** | 记 `approver: 张工`，不记 `approver_role: 架构师`。角色只是流程说明，责任要落到人。禁止代填、禁止"默认同意"、禁止"未回复记为通过"。 |
-| **审批对象是事实源** | 人批的是机器要消费的那份 YAML，Markdown 只作阅读辅助（C18 保证同源）。 |
-| **阻断项必须逐条清零** | 不是"整体感觉可以"，是逐条 `pass`。清单见各门禁。 |
+| **审批对象是事实源** | 人批的是机器要消费的那份 YAML；Markdown 视图只作阅读辅助，由 `--render` 从同一份事实源生成。 |
+| **阻断项必须逐条清零** | 不是"整体感觉可以"，是逐条 `pass`。阻断项以稳定 ID 引用（`G1-B01…B10`、`G2-B01…B04`、`G3-P01…P10`），不写自然语言描述——否则"这条待定"无法被机械统计。 |
 | **超时不改变结论** | 超时只提醒、升级，不产生任何自动通过或自动拒绝。 |
 | **退回必须给去向** | `rejected_to` 只能是 `A1` / `A2` / `A3` / `A4`，且必须写原因。 |
 
@@ -1425,9 +1586,10 @@ A5 只提交修订指令，不自行启动返工；A0 只负责跨 Workflow 交�
 
 | 产物 | 版本要求 | 为什么批它 |
 | --- | --- | --- |
-| `ART-11` 后端范围 | 与 `ART-10` 同 bundle 版本 | 人批"做什么、不做什么" |
-| `ART-20` 结构化需求 | 同上 | 机器后续消费的规则与 AC |
-| `ART-22` 决策记录 | 同上 | 待定项的最终选择 |
+| `ART-20` 结构化需求包 | 与 `ART-10` 同 `baseline_id` | 机器后续消费的规则、AC、**后端范围**与**决策记录**全在这一份里 |
+
+> 精简后 G1 的审批对象**只剩一个文件**。原先批三份（ART-11/20/22）的问题是人要跨三个文件核对同一件事，
+> 而现在它们本来就是同一次落盘的三个段——批 `ART-20` 即等于全批，`--render ART-11` 只是方便读。
 
 **十条阻断项**（§6.7 已列，此处不重复）。
 
@@ -1452,7 +1614,7 @@ A5 只提交修订指令，不自行启动返工；A0 只负责跨 Workflow 交�
 
 **时点**：A3 完成、`run_mode=final` 时。
 
-**审批对象**：`ART-30`（影响包）、`ART-31`（影响分析）、`ART-32`（证据清单）。
+**审批对象**：`ART-30`（影响包，内含证据清单与缺口）。
 
 **四条阻断项**（§7.7 已列）。
 
@@ -1484,29 +1646,26 @@ A5 只提交修订指令，不自行启动返工；A0 只负责跨 Workflow 交�
 
 | 产物 | 为什么批它 |
 | --- | --- |
-| `ART-40` 设计包 | 机器消费的主体 |
+| `ART-40` 设计包 | 机器消费的主体；内含 ADR 与文件清单 |
 | `ART-43` 覆盖矩阵 | 需求是否真的被设计覆盖 |
-| `ART-44` 文件清单 | 改动边界 |
-| `ART-42` ADR 集 | 关键决策是否可解释 |
-| `ART-51` 评审报告 | 问题是否已闭环 |
+| `ART-50` 评审报告 | 问题是否已闭环；内含修订指令 |
 
-> **修正仓库 D19**：仓库 G3 只批 `ART-41/42/51`（Markdown + ADR + 评审报告），漏了 `ART-40`（设计包）、`ART-43`（覆盖矩阵）、`ART-44`（文件清单）。覆盖矩阵不批，等于"覆盖不足也能交付"。
+> **修正仓库 D19**：仓库 G3 只批 `ART-41/42/51`（Markdown + ADR + 评审报告），漏了 `ART-40`（设计包）、`ART-43`（覆盖矩阵）、`ART-44`（文件清单）。精简后 ADR 与文件清单并入 `ART-40`，审批对象收敛为三项：`ART-40` + `ART-43` + `ART-50`。**覆盖矩阵仍然必须批**——不批它等于"覆盖不足也能交付"。
 
-**七条前置（缺一不得进入 G3）**：
+**七条前置 + 三条额外前置（缺一不得进入 G3）**，同样给稳定 ID：
 
-1. A5 结论为 `PASS`，或 `CONDITIONAL_PASS` 且 `conditions[]` 全部 `closed`
-2. 无 `status=open` 的 `blocking` 问题
-3. G1、G2 均为 `APPROVED`（`PARTIALLY_APPROVED` 不算）
-4. C01/C02/C03/C05/C06/C07/C11/C15/C17/C18/C19/C20 全通过
-5. `rollback` 四段（`strategy`/`data_rollback`/`release_order`/`gray_strategy`）均有内容
-6. 无 `STALE` 产物
-7. 批次模式下 `ART-04` 冲突全部关闭
-
-**契约类与治理类的额外前置**：
-
-8. `compatibility.deviations[]` 每项有 `waiver_ref`（架构师签署）
-9. 不可逆 DDL 有 `risk_acceptance`
-10. `accepted_gaps[]` 每项有 `mitigation`
+| ID | 前置 |
+| --- | --- |
+| `G3-P01` | A5 结论为 `PASS`，或 `CONDITIONAL_PASS` 且 `conditions[]` 全部 `closed` |
+| `G3-P02` | 无 `status=open` 的 `blocking` 问题 |
+| `G3-P03` | G1、G2 均为 `APPROVED`（`PARTIALLY_APPROVED` 不算） |
+| `G3-P04` | C01/C02/C03/C05/C06/C07/C11/C15/C17/C19/C20 全通过 |
+| `G3-P05` | `rollback` 四段（`strategy`/`data_rollback`/`release_order`/`gray_strategy`）均有内容 |
+| `G3-P06` | 无 `STALE` 产物 |
+| `G3-P07` | 批次模式下 `ART-04` 冲突全部关闭 |
+| `G3-P08` | `compatibility.deviations[]` 每项有 `waiver_ref`（架构师签署） |
+| `G3-P09` | 不可逆 DDL 有 `risk_acceptance` |
+| `G3-P10` | `accepted_gaps[]` 每项有 `mitigation` |
 
 **通过后**：五个 bundle 全部置 `final`，写 `frozen_at`，迁 `COMPLETED`。
 
@@ -1551,29 +1710,65 @@ approvals:
 
 ### 11.1 产物总表
 
-| ID | 名称 | 产生 | 消费 | 格式 | 目录 |
+#### 11.1.1 版本化事实源（9 个，机器判定只读它们）
+
+| ID | 名称 | 产生 | 消费 | 内容 | 目录 |
 | --- | --- | --- | --- | --- | --- |
-| ART-00 | 工作流清单 | A0 | 全体 | YAML | `00-workflow/` |
-| ART-01 | 分析基线 | 人工提供，A0 登记 | A1–A5 | YAML | `00-workflow/` |
-| ART-02 | 产物清单 | Workflow 校验适配器生成，A0 持久化 | A0 / WF1 / WF2 | YAML | `00-workflow/` |
-| ART-03 | 工作流报告 | Workflow 提供记录，A0 通过操作技能写入 | 人 | MD | `00-workflow/` |
-| ART-04 | 批次清单 | 人/A0 | A1–A5 | YAML | `00-workflow/` |
-| ART-10 | 需求快照包 | A1 | A2 | YAML | `01-source/` |
-| ART-11 | 后端范围 | A1 | A2 / G1 | MD | `01-source/` |
-| ART-20 | 结构化需求 | A2 | A3 / G1 | YAML | `02-requirement/` |
-| ART-21 | 需求澄清 | A2 | G1 | MD | `02-requirement/` |
-| ART-22 | 决策记录 | A2 | A3 / G1 | YAML | `02-requirement/` |
-| ART-30 | 影响包 | A3 | A4 / G2 | YAML | `03-impact/` |
-| ART-31 | 影响分析 | A3 | G2 | MD | `03-impact/` |
-| ART-32 | 证据清单 | A3 | A4 / A5 / G2 | YAML | `03-impact/` |
-| ART-40 | 设计包 | A4 | A5 / G3 | YAML | `04-design/` |
-| ART-41 | 技术设计 | A4 | G3 | MD | `04-design/` |
-| ART-42 | ADR 集 | A4 | A5 / G3 | YAML（每 ADR 一个文件） | `04-design/adrs/` |
-| ART-43 | 覆盖矩阵 | WF2 校验适配器机械生成；A4 提供说明，A5 独立复核 | A5 / G3 | YAML | `04-design/` |
-| ART-44 | 预期文件清单 | A4 | A5 / G3 / 占位登记 | YAML | `04-design/` |
-| ART-50 | 评审报告 | A5 | G3 | YAML | `05-review/` |
-| ART-51 | 评审报告（人读） | A5 | G3 | MD | `05-review/` |
-| ART-52 | 修订指令 | A5 | 回流阶段 | YAML | `05-review/` |
+| ART-00 | 工作流清单 | A0 | 全体 | 状态、门禁、计数、失效、阻断 | `00-workflow/` |
+| ART-01 | 分析基线 | 人工提供，A0 登记 | A1–A5 | 六项基线 + `baseline_id` | `00-workflow/` |
+| ART-04 | 批次清单 | 人/A0 | A1–A5 | 批次依赖与冲突（仅批次模式） | `00-workflow/` |
+| ART-10 | 需求快照包 | A1 | A2 / G1 | 快照、内容块、附件、**后端范围**、缺口 | `01-source/` |
+| ART-20 | 结构化需求包 | A2 | A3 / G1 | 规则、AC、**决策记录**、待定项、冲突 | `02-requirement/` |
+| ART-30 | 影响包 | A3 | A4 / G2 | 触点、**证据清单**、缺口、冲突 | `03-impact/` |
+| ART-40 | 设计包 | A4 | A5 / G3 | 设计项、**ADR**、**文件清单**、迁移回滚、检查项 | `04-design/` |
+| ART-43 | 覆盖矩阵 | WF2 校验适配器机械生成；A4 只提供 `note` | A5 / G3 | 需求→设计→文件的落点 | `04-design/` |
+| ART-50 | 评审报告 | A5 | G3 / 回流 | 结论、问题、条件、独立检索、**修订指令** | `05-review/` |
+
+**为什么是 9 个而不是 19 个**：每个阶段只留**一个事实源**——同一批内容共享同一个写者、同一份版本、同一次读盘。原先拆成多文件的六类内容（正文、ADR、证据、文件清单、决策、修订指令）没有独立写者，也没有任何规则需要它们独立存在，拆开只增加读写次数与版本对账。
+
+#### 11.1.2 人读视图（5 份，按需渲染，不版本化）
+
+| ID | 名称 | 来源 | 生成方式 |
+| --- | --- | --- | --- |
+| ART-11 | 后端范围（视图） | ART-10 | `verify.mjs --render ART-11` |
+| ART-21 | 需求澄清（视图） | ART-20 | `--render ART-21` |
+| ART-31 | 影响分析（视图） | ART-30 | `--render ART-31` |
+| ART-41 | 技术设计（视图） | ART-40 | `--render ART-41` |
+| ART-51 | 评审报告（视图） | ART-50 | `--render ART-51` |
+
+视图**不是产物**：不带 `artifact` 头、不带 `source_hash`/`render_revision`、不参与任何 C 规则。目录里可有可无；缺了不算缺陷，写了也一定不比事实源新。需要人读时 `--render-all` 一次生成。
+
+**编号纪律**：ART-02/03/11/21/22/31/32/41/42/44/51/52 这些编号都已发布过，**不得复用、不得改义**——它们现在要么是视图，要么已并入上游事实源，编号本身继续保留历史含义。
+
+### 11.1.3 为什么精简：读写次数是一等成本
+
+中间件产物不是免费的。一个产物被创建，就带来四笔持续开销：**写盘、每次校验的读盘、版本号对账、上游变更时的失效传播**。原先 19 个产物在「一次 US」里的实际成本：
+
+| 环节 | 精简前 | 精简后 |
+| --- | --- | --- |
+| 一次 `verify` 读盘 | 19 个（`loadUs` 遍历全表，`--stage A1` 也读 19 个） | 3–7 个（`LOAD_BY_STAGE` 按阶段加载） |
+| 一次 US 的 verify 读盘合计 | 6 × 19 = **114 次** | **31 次**（-73%） |
+| 改一次事实源的连锁操作 | 写 YAML → 重算哈希 → 重渲染 Markdown → C18 复查 = **4 次文件操作** | 写 YAML → 重算哈希 = **2 次** |
+| ADR 写入 | 每个 ADR 一个文件，N 个 ADR = N 次写 + N 次读 + 目录 glob | 一个 `adrs[]` 数组，1 次 |
+| 版本号需要对齐的文件 | 每 bundle 2–5 个 | 每 bundle 1 个 |
+
+**精简的三条判据**（只砍满足全部三条的产物）:
+
+1. **没有独立读者**：没有任何 C 规则或阶段读取它（如 ART-32 证据清单——证据本来就在 `impacts[].evidence[]` 里）。
+2. **没有独立写者**：与上游同一次落盘产生，拆开只是多一个文件（如 ART-44 文件清单——A4 写 `ART-40` 时顺手就写了）。
+3. **不能机械投影**：内容无法从上游确定性算出（能投影的应交给适配器，不该由模型再写一遍）。
+
+按这三条：ART-32/44/52 命中 1+2，ART-22 命中 2，ART-42 命中 2（且违反「N 个文件」的读写成本），五份 Markdown 视图命中「机器从不消费」。
+
+**没有砍掉的**：`ART-43` 覆盖矩阵保留独立文件——它是**适配器**生成而非 A4 写的（有独立写者），且是唯一的量化交付依据（有独立读者）。`ART-00`/`ART-01`/`ART-04` 保留——跨阶段上下文，无法并入任一阶段事实源。
+
+**这个取舍的代价**（诚实记账）:
+
+| 代价 | 缓解 |
+| --- | --- |
+| 单文件变大，人工编辑时定位变慢 | 用 `--render` 出视图读，改仍改事实源 |
+| 失去了「Markdown 与 YAML 是否同源」的机械检查 | 视图本就不参与判定，改了不影响结论；事实源自身的哈希由 `SRC-HASH` 保证 |
+| 一个阶段只有一个文件，部分写入无法原子回滚 | 版本 + git 承担回滚；这与精简前对 YAML 的依赖相同 |
 
 ### 11.2 bundle 与版本
 
@@ -1606,7 +1801,7 @@ US 原文块 (BLK-003)
   → 检查项结论 (CHK-xx)  [A4/A5: checklist]
 ```
 
-**追溯查询**（`/etp-awf-status` 提供）：
+**追溯查询**（`/cac-awf:status` 提供）：
 
 - 给定 `R-NNN`：它被哪些 AC / IMPACT / DESIGN / 文件覆盖
 - 给定文件：它服务于哪些需求（反向追溯）
@@ -1614,15 +1809,19 @@ US 原文块 (BLK-003)
 
 **断链的处置**：断链不一定是错误（可能本期不做），但**必须有 `note` 说明**。无说明的断链 = 漏覆盖（C11/C17 拦）。
 
-### 11.4 单一事实源与双产物
+### 11.4 单一事实源与按需视图
 
 | 项 | 规定 |
 | --- | --- |
-| 事实源 | YAML。所有机器判定读 YAML。 |
-| 渲染件 | Markdown。由阶段子代理按模板渲染，人可以读，**不作为判定依据**。 |
-| 一致性 | C18：`version` 相等、`source_hash == content_hash`、`artifact.id` 相等 |
-| 渲染时机 | 每次 YAML 版本变更后立即重渲染 |
+| 事实源 | YAML，9 个。**所有机器判定只读 YAML**。 |
+| 人读视图 | Markdown，5 份。由 `--render` 从事实源生成，**不是产物、不版本化、不参与判定** |
+| 一致性 | 视图无需对账（改了不影响结论）；事实源自身的哈希由 `SRC-HASH` 复核 |
+| 渲染时机 | 按需。人要看时渲染，不需要在每次改 YAML 后连锁重渲染 |
 | 人工修改 | 写 `human_edits[]`，记 `{file, type, at, field_summary, recheck_gate}`，并按 §12.7 处理 |
+
+> **为什么不保留「双产物 + C18」**：那套机制的价值在于「防止有人手改 Markdown 骗过评审」。
+> 但精简后 Markdown 根本不参与判定——手改它既不能让检查变红，也不能让它变绿，
+> 因此没有需要防的对象。真正需要防的是「手改事实源却不重算哈希」，那由 `SRC-HASH` 守住。
 
 ### 11.5 覆盖矩阵的意义
 
@@ -1662,7 +1861,7 @@ US 原文块 (BLK-003)
 | 9 | `A4_RUNNING` | WF2 | 技术设计、专项整合与机械校验；通过到 `A5_RUNNING`，失败按修订规则返工或阻断 |
 | 10 | `A5_RUNNING` | WF2 | 独立评审；到 `WAITING_G3`、`CONDITIONAL_RESOLUTION`、`DESIGN_REVISION` 或 quick 的 `COMPLETED_AUTO` |
 | 11 | `CONDITIONAL_RESOLUTION` | A0 / WF2 暂停 | 等待条件逐项关闭并重新评审；通过后到 `WAITING_G3` 或 `COMPLETED_AUTO` |
-| 12 | `DESIGN_REVISION` | WF2；跨域经 A0 | 按 ART-52 定向返工；需求问题由 A0 交回 WF1，其余由 WF2 回 A3/A4 |
+| 12 | `DESIGN_REVISION` | WF2；跨域经 A0 | 按 `ART-50.revision_instructions[]` 定向返工；需求问题由 A0 交回 WF1，其余由 WF2 回 A3/A4 |
 | 13 | `WAITING_DEPENDENCY` | 当前 Workflow 暂停 | 等上游 US 或冲突裁决；解除后回原阶段，超时到 `BLOCKED` |
 | 14 | `WAITING_G3` | A0 / WF2 暂停 | 等交付确认；通过到 `COMPLETED`，退回按 `return_to` 经 A0 回到相应 Workflow |
 | 15 | `COMPLETED_AUTO` | A0 | quick 非正式完成、禁交付；只有人显式升级模式才到 `WAITING_G1` 补审 |
@@ -1687,10 +1886,10 @@ US 原文块 (BLK-003)
 | T13 | A3_RUNNING → A4_RUNNING | quick + 适用校验通过 | WF2 路由，保留未评审标记 |
 | T14 | WAITING_G2 → A4_RUNNING | G2 `APPROVED`，BLOCKER 已处置 | A0 记录决定并恢复 WF2 |
 | T15 | WAITING_G2 → A3_RUNNING | G2 `REJECTED` | A0 恢复 WF2，WF2 重派 A3 |
-| T16 | A4_RUNNING → A5_RUNNING | C05/C06/C07/C11/C15/C17/C18/C19/C20 通过 | WF2 冻结设计版本并派发 A5 |
+| T16 | A4_RUNNING → A5_RUNNING | C05/C06/C07/C11/C15/C17/C19/C20 通过 | WF2 冻结设计版本并派发 A5 |
 | T17 | A5_RUNNING → WAITING_G3 | `PASS`，或条件已关闭且 A5 复审通过 | WF2 停点；A0 执行 G3 |
 | T18 | A5_RUNNING → CONDITIONAL_RESOLUTION | `CONDITIONAL_PASS` 且条件未全关 | WF2 停点；A0 组织落实，A5 复审 |
-| T19 | A5_RUNNING → DESIGN_REVISION | `FAIL` 且轮次未满 | WF2 读取 ART-52，决定固定路由，不做专业修订 |
+| T19 | A5_RUNNING → DESIGN_REVISION | `FAIL` 且轮次未满 | WF2 读取 `ART-50.revision_instructions[]`，决定固定路由，不做专业修订 |
 | T20 | DESIGN_REVISION → A3/A4_RUNNING | 目标版本已失效且修订指令已传递 | WF2 内部定向返工，完成后必须重跑 A5 |
 | T21 | DESIGN_REVISION → A1/A2_RUNNING | 问题确属需求或范围 | WF2 返回 `RETURN_TO_WF1`；A0 显式交接，禁止嵌套调用 |
 | T22 | A5_RUNNING → BLOCKED | 返工轮次用尽，DISPUTE 已写 | WF2 停点；A0 升级给人 |
@@ -1791,7 +1990,7 @@ US 原文块 (BLK-003)
 | 9 | 规则执行无法判定 | Workflow 校验遇到歧义 | 停点交 A0，列待人工确认，不默认通过 | 具体哪条、需要什么判断 |
 | 10 | 子代理空返回 | `null` | 重试 1 次 | 第二次仍空 → `BLOCKED` |
 | 11 | 子代理越界写文件 | 目录比对 | C 规则 FAIL，产物回滚 | 写了哪个不该写的文件 |
-| 12 | 达到 `maxActions` | 脚本计数 | `status: max_actions` 停 | 再执行 `/etp-awf-run` 继续 |
+| 12 | 达到 `maxActions` | 脚本计数 | `status: max_actions` 停 | 再执行 `/cac-awf:run` 继续 |
 | 13 | 预算不足 | `budget.remaining() < 50000` | 主动停 | 剩余预算与建议 |
 | 14 | 审批超时 | SLA 计时 | 提醒 + 升级，**不自动通过** | 超期天数与升级对象 |
 | 15 | 回流轮次用尽 | `revision_round >= 2` | `BLOCKED` + `DISPUTE.md` | 分歧点、双方理由、需谁裁决 |
@@ -1830,7 +2029,7 @@ blocked_reasons:
 - 已尝试的处置
 - 需要谁裁决（角色 + 具体人）
 
-**3. 用户可见的一句话摘要**（`/etp-awf-status` 首行）
+**3. 用户可见的一句话摘要**（`/cac-awf:status` 首行）
 
 ### 13.3 降级的三条底线
 
@@ -1847,34 +2046,35 @@ blocked_reasons:
 ```text
 docs/awf/US-2026-001/
 ├── 00-workflow/
-│   ├── workflow-manifest.yaml          # ART-00
+│   ├── workflow-manifest.yaml          # ART-00（状态、门禁、计数、失效、阻断）
 │   ├── analysis-baseline.yaml          # ART-01
-│   ├── artifact-manifest.yaml          # ART-02
-│   ├── workflow-report.md              # ART-03
-│   └── portfolio.yaml                  # ART-04（批次模式）
+│   └── portfolio.yaml                  # ART-04（仅批次模式）
 ├── 01-source/
-│   ├── source-package.yaml             # ART-10
-│   ├── backend-scope.md                # ART-11
+│   ├── source-package.yaml             # ART-10（事实源，含 backend_scope）
+│   ├── backend-scope.md                # ART-11 视图（可缺，--render 生成）
 │   ├── raw.md                          # 只读快照
 │   └── assets/                         # 只读附件
 ├── 02-requirement/
-│   ├── requirement-package.yaml        # ART-20
-│   ├── requirement-clarification.md    # ART-21
-│   └── decision-log.yaml               # ART-22
+│   ├── requirement-package.yaml        # ART-20（事实源，含 decisions[]）
+│   └── requirement-clarification.md    # ART-21 视图（可缺）
 ├── 03-impact/
-│   ├── impact-package.yaml             # ART-30
-│   ├── impact-analysis.md              # ART-31
-│   └── evidence-manifest.yaml          # ART-32
+│   ├── impact-package.yaml             # ART-30（事实源，含 impacts[].evidence[]）
+│   ├── impact-analysis.md              # ART-31 视图（可缺）
+│   └── shards/                         # A3 四维度分片（D1/D2/D3/D4）
+│       ├── D1.yaml                     # 业务影响；D2/D3/D4 的必读输入
+│       ├── D2.yaml                     # 代码影响
+│       ├── D3.yaml                     # 数据与接口影响
+│       └── D4.yaml                     # 非功能及运行影响
 ├── 04-design/
-│   ├── technical-design-package.yaml   # ART-40
-│   ├── technical-design.md             # ART-41
-│   ├── adrs/                           # ART-42（每 ADR 一个 .yaml）
-│   ├── design-coverage.yaml            # ART-43
-│   └── expected-file-changes.yaml      # ART-44
+│   ├── technical-design-package.yaml   # ART-40（事实源，含 adrs[] 与 file_changes[]）
+│   ├── technical-design.md             # ART-41 视图（可缺）
+│   ├── design-coverage.yaml            # ART-43（适配器生成）
+│   └── shards/                         # A4 数据/契约专项中间件
+│       ├── data.yaml
+│       └── contract.yaml
 └── 05-review/
-    ├── review-report.yaml              # ART-50
-    ├── review-report.md                # ART-51
-    ├── revision-instructions.yaml      # ART-52
+    ├── review-report.yaml              # ART-50（事实源，含 revision_instructions[]）
+    ├── review-report.md                # ART-51 视图（可缺）
     └── DISPUTE.md                      # 争议报告（仅 BLOCKED 时）
 ```
 
@@ -1885,7 +2085,7 @@ docs/awf/US-2026-001/
 | 1 | 目录齐全，六个目录都有内容 | WF1/WF2 校验适配器 |
 | 2 | 全部必填字段非空 | WF1/WF2 校验适配器 |
 | 3 | 引用闭合：所有 `*_ref` / `rule_ids` / `references` 指向存在 | Workflow C09/C11 |
-| 4 | 版本与 `sha256` 一致，`ART-02` 可查到每个文件 | Workflow C18 |
+| 4 | 每个事实源的 `content_hash` 与实际内容一致 | `SRC-HASH` 自检项 |
 | 5 | 无 `STALE` 产物 | Workflow 核验，A0 确认交付许可 |
 | 6 | A5 无 `status=open` 的 `blocking` 问题 | Workflow C08 + A5 专业复核 |
 | 7 | 检查项全部有结论，`not_applicable` 有理由 | Workflow C15 + A5 语义复核 |
@@ -1952,10 +2152,10 @@ A0 是唯一的正式交付入口。WF2 返回 `READY_FOR_DELIVERY` 后，A0 只
 
 | 指标 | 采集点 | 频率 | 责任人 |
 | --- | --- | --- | --- |
-| M1 C 规则通过率 | `ART-03.checks[]` | 每阶段 | WF1/WF2 校验适配器 |
+| M1 C 规则通过率 | `verify` 输出的 `checks[]` | 每阶段 | WF1/WF2 校验适配器 |
 | M2 引用失效率 | C09/C11 结果 | 每阶段 | WF1/WF2 校验适配器 |
 | M3 覆盖缺口数 | `ART-43` 复算 | 每 US | WF2 校验适配器 |
-| M4 双产物一致率 | C18 | 每次渲染 | WF1/WF2 校验适配器 |
+| M4 事实源哈希自洽率 | `SRC-HASH` | 每个阶段 | WF1/WF2 校验适配器 |
 | M5 独立评审有效性 | `ART-50.independent_verification.missed_impacts[]` | 每 US | A5 |
 | M6 门禁一次通过率 | `approvals[]` | 每月 | 技术负责人 |
 | M7 回流率 | `review_rounds` | 每月 | 技术负责人 |
@@ -2028,7 +2228,7 @@ A0 是唯一的正式交付入口。WF2 返回 `READY_FOR_DELIVERY` 后，A0 只
 - Workflow 合并语义冲突 → 只检测和收集，交同角色汇总实例。
 - 图片整图判前端 → 图内后端信号必须单独成块。
 - 把代码现状写成需求 → `existing` 只能配 `behavior_change: NO`。
-- A5 复用 A3 的检索 → 必须自己检索 ≥10 次；渲染件与事实源另走 C18。
+- A5 复用 A3 的检索 → 必须自己检索 ≥10 次。
 
 **遇到问题怎么办**：
 - 卡住 → Workflow 停点，A0 组织补料或裁决，记录 `BLOCKED + return_to`。

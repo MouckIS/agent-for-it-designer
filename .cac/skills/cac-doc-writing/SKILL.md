@@ -94,9 +94,9 @@ artifact:
 | 阶段 | 模板 | 产物 |
 | --- | --- | --- |
 | A1 | `references/source-template.md` | ART-10 / ART-11 |
-| A2 | `references/requirement-template.md` | ART-20 / ART-21 / ART-22 |
-| A3 | `references/impact-template.md` | ART-30 / ART-31 / ART-32 |
-| A4 | `references/design-template.md` | ART-40 / ART-41 / ART-42 / ART-44 |
-| A5 | `references/review-template.md` | ART-50 / ART-51 / ART-52 |
+| A2 | `references/requirement-template.md` | ART-20（含决策记录）；ART-21 视图 |
+| A3 | `references/impact-template.md` | ART-30（含证据清单）；ART-31 视图 |
+| A4 | `references/design-template.md` | ART-40（含 ADR 与文件清单）；ART-41 视图 |
+| A5 | `references/review-template.md` | ART-50（含修订指令）；ART-51 视图 |
 
 模板缺失时用内建最小骨架，并在产物的 `gaps[]` 记 `template_missing`。

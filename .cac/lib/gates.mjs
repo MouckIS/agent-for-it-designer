@@ -13,6 +13,7 @@ import {
   G2_BLOCKERS,
   G2_MUST_CONFIRM,
   G3_PREREQUISITES,
+  GATE_SUBJECTS,
   GAP_FORBIDDEN_RISKS,
   EVIDENCE_FOR_MANDATORY,
   A5_MIN_INDEPENDENT_QUERIES,
@@ -21,7 +22,7 @@ import {
 /** G1 十条阻断项。返回 [{id, text, hit, detail}]。 */
 export function g1Blockers(art) {
   const req = asObject(art['ART-20'])
-  const dec = asObject(art['ART-22'])
+  const dec = { decisions: asObject(art['ART-20']).decisions, deferred: asObject(art['ART-20']).deferred }
   const src = asObject(art['ART-10'])
   const rules = asArray(req.rules)
   const acs = asArray(req.acceptance_criteria)
@@ -108,7 +109,7 @@ export function g3Prerequisites(art, manifest, { verifyResults = null } = {}) {
   const g12 = ['G1', 'G2'].filter((g) => m.approvals?.[g]?.status !== 'APPROVED')
   items.push({ id: 'G3-P03', text: G3_PREREQUISITES[2], hit: g12.length > 0, detail: g12.map((g) => `${g}=${m.approvals?.[g]?.status ?? 'not_started'}`).join(', ') })
 
-  const needChecks = ['C01', 'C02', 'C03', 'C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C18', 'C19', 'C20']
+  const needChecks = ['C01', 'C02', 'C03', 'C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C19', 'C20']
   const failed = verifyResults ? needChecks.filter((id) => verifyResults.some((r) => r.id === id && !r.passed)) : []
   items.push({ id: 'G3-P04', text: G3_PREREQUISITES[3], hit: failed.length > 0, detail: verifyResults ? failed.join(', ') : '未提供校验结果（先跑 verify.mjs）' })
 
@@ -190,9 +191,10 @@ function postResult(id, { passed = true, failures = [], pendingHuman = [], vacuo
 export function previewGate(gate, art, manifest, context = {}) {
   if (gate === 'G1') {
     const blockers = g1Blockers(art)
-    const pendingDecisions = asArray(asObject(art['ART-22']).decisions).filter((d) => d.status === 'pending')
-    const openQuestions = asArray(asObject(art['ART-20']).open_questions).filter((q) => q.status !== 'resolved')
-    return { gate, blockers, pendingDecisions, openQuestions, subjects: ['ART-11', 'ART-20', 'ART-22'] }
+    const req = asObject(art['ART-20'])
+    const pendingDecisions = asArray(req.decisions).filter((d) => d.status === 'pending')
+    const openQuestions = asArray(req.open_questions).filter((q) => q.status !== 'resolved')
+    return { gate, blockers, pendingDecisions, openQuestions, subjects: GATE_SUBJECTS.G1 }
   }
   if (gate === 'G2') {
     const blockers = g2Blockers(art, manifest)
@@ -207,7 +209,7 @@ export function previewGate(gate, art, manifest, context = {}) {
         mandatory: impacts.filter((i) => i.impact_type === 'mandatory').length,
         evidence_gaps: impacts.filter((i) => Object.keys(asObject(i.evidence_gap)).length > 0).length,
       },
-      subjects: ['ART-30', 'ART-31', 'ART-32'],
+      subjects: GATE_SUBJECTS.G2,
     }
   }
   const prereq = g3Prerequisites(art, manifest, context)
@@ -221,6 +223,6 @@ export function previewGate(gate, art, manifest, context = {}) {
     reviewConclusion: review.conclusion ?? null,
     independentQueries: asArray(iv.queries).length,
     minIndependentQueries: A5_MIN_INDEPENDENT_QUERIES,
-    subjects: ['ART-40', 'ART-43', 'ART-44', 'ART-42', 'ART-51'],
+    subjects: GATE_SUBJECTS.G3,
   }
 }

@@ -1,4 +1,7 @@
-# ART-40 / ART-41 / ART-42 / ART-44 模板（A4 技术设计）
+# ART-40 模板（A4 技术设计）
+
+> ART-40 是 A4 唯一的事实源：设计项、ADR、文件清单、迁移回滚都在这一个文件里。
+> ART-41（技术设计视图）由 `--render ART-41` 生成，不手工写。
 
 ## ART-40 · `04-design/technical-design-package.yaml`
 
@@ -90,20 +93,12 @@ checklist:
 - `migration`/`compatibility`/`observability`/`rollback` 四段不能空，`required: false` 也要写理由
 - 不允许顺手重构；变更规模超阈值必须在 ADR 里说明
 
-## ART-41 · `04-design/technical-design.md`
+## ART-41 视图 · `04-design/technical-design.md`（**不手工写**）
+
+由 `node .cac/lib/verify.mjs --us <US> --render ART-41` 从 ART-40 现取现生成。
+以下是它渲染出来的章节骨架，供你安排 ART-40 的字段顺序时参考：
 
 ```markdown
----
-artifact:
-  id: ART-41
-  bundle_id: A4-001
-  type: technical-design
-  version: 1
-  source_hash: sha256:...
-  render_revision: 1
-  rendered_from: docs/awf/US-2026-001/04-design/technical-design-package.yaml
----
-
 # 技术设计
 
 ## 1. 设计目标与范围
@@ -118,12 +113,17 @@ artifact:
 ## 10. 检查项结论
 ```
 
-> §3 的小节标题必须包含 `DESIGN-NNN` 字样——ART-43 的 `section` 靠它在本文中定位（C17）。
+> 每个 DESIGN 的 `section` 字段要写成它在设计文档里的章号（如 `"8.3"`）——
+> ART-43 的 `section` 由它投影而来，C17 会比对两者是否一致。
 
-## ART-42 · `04-design/adrs/ADR-<nnn>.yaml`（每个 ADR 一个文件）
+## ART-40 的 `adrs[]`（原 ART-42 ADR 集，已并入）
+
+ADR 从「一 ADR 一文件」改成数组：一个 A4 校验原本要 glob 目录再逐个读盘，
+现在随 ART-40 一次读出。
 
 ```yaml
-id: ADR-002
+adrs:
+  - id: ADR-002
 title: "余额校验放在 Service 层而非 Controller 层"
 status: accepted                   # proposed | accepted | rejected | superseded
 context:
@@ -145,18 +145,10 @@ references: [IMPACT-007, DESIGN-002, R-004]
 
 **硬要求**：`options` ≥ 2，被否决的选项必须写 `rejected_because`。只有一个选项的 ADR 不是决策记录，是说明文。
 
-## ART-44 · `04-design/expected-file-changes.yaml`
+## ART-40 的 `file_changes[]`（原 ART-44 文件清单，已并入）
 
 ```yaml
-artifact:
-  id: ART-44
-  bundle_id: A4-001
-  type: expected-file-changes
-  version: 1
-  baseline_id: BASE-001
-  content_hash: sha256:...
-
-files:
+file_changes:
   - path: src/main/java/com/xxx/RefundService.java
     operation: modify
     design_refs: [DESIGN-002]

@@ -54,7 +54,7 @@ description: AWF 工作流的状态机、产物协议、C01–C20 规则、门�
 | 9 | `A4_RUNNING` | WF2 | 技术设计、专项整合与机械校验；通过到 `A5_RUNNING` |
 | 10 | `A5_RUNNING` | WF2 | 独立评审；到 `WAITING_G3`、`CONDITIONAL_RESOLUTION`、`DESIGN_REVISION` 或 draft 的 `COMPLETED_AUTO` |
 | 11 | `CONDITIONAL_RESOLUTION` | A0 / WF2 暂停 | 等条件逐项关闭并重新评审 |
-| 12 | `DESIGN_REVISION` | WF2；跨域经 A0 | 按 ART-52 定向返工；需求问题由 A0 交回 WF1 |
+| 12 | `DESIGN_REVISION` | WF2；跨域经 A0 | 按 `ART-50.revision_instructions[]` 定向返工；需求问题由 A0 交回 WF1 |
 | 13 | `WAITING_DEPENDENCY` | 当前 Workflow 暂停 | 等上游 US 或冲突裁决 |
 | 14 | `WAITING_G3` | A0 / WF2 暂停 | 等交付确认；通过到 `COMPLETED` |
 | 15 | `COMPLETED_AUTO` | A0 | draft 非正式完成、**禁交付**；只有人显式升级模式才到 `WAITING_G1` 补审 |

@@ -16,7 +16,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { ARTIFACTS, CHECKS, ORCHESTRATIONS, RSK_RULES, STATES, STATE_TO_ORCHESTRATION } from '../lib/constants.mjs'
+import { ARTIFACTS, RENDERS, CHECKS, ORCHESTRATIONS, RSK_RULES, STATES, STATE_TO_ORCHESTRATION } from '../lib/constants.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(here, '..')
@@ -331,11 +331,24 @@ test('文档引用的状态名都在 17 状态集内', () => {
 
 test('产物 ID 在 constants 与文档之间一致', () => {
   const docIds = new Set()
+  // 「原 ART-XX …… 已并入」「ART-XX 已退役」这类历史说明不算现役引用：
+  // 编号纪律要求保留历史含义，所以必须允许文档解释「这个编号现在是什么」。
+  const HISTORICAL = /(原\s*|已并入|已退役|不再|保留不复用|历史)/
   for (const f of [...skillFiles, ...refFiles]) {
-    const src = readFileSync(f, 'utf8')
-    for (const m of src.matchAll(/\bART-(\d\d)\b/g)) docIds.add(`ART-${m[1]}`)
+    const lines = readFileSync(f, 'utf8').split('\n')
+    for (const line of lines) {
+      const isNote = HISTORICAL.test(line)
+      for (const m of line.matchAll(/\bART-(\d\d)\b/g)) {
+        const id = `ART-${m[1]}`
+        // 视图 ID 也允许出现在「由 --render 生成」的说明里
+        if (isNote) continue
+        docIds.add(id)
+      }
+    }
   }
-  const known = new Set(Object.keys(ARTIFACTS))
+  // 文档里允许出现两类 ID：版本化产物（ARTIFACTS）与人读视图（RENDERS），
+  // 二者都必须在 constants 登记；未登记的编号不得出现在文档里。
+  const known = new Set([...Object.keys(ARTIFACTS), ...Object.keys(RENDERS)])
   const unknown = [...docIds].filter((id) => !known.has(id) && !['45', '46', '47', '48', '49'].includes(id.split('-')[1]))
   assert.deepEqual(unknown, [], `文档引用了未登记的产物：${unknown.join(', ')}`)
 })

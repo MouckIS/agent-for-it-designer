@@ -8,7 +8,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -20,6 +20,8 @@ import {
   STATES,
   STATE_TO_ORCHESTRATION,
   ARTIFACTS,
+  RENDERS,
+  LOAD_BY_STAGE,
   BUNDLE_PREFIX,
   RSK_RULES,
   checksForStage,
@@ -37,12 +39,12 @@ import {
   checkC13,
   checkC14,
   checkC17,
-  checkC18,
   checkC20,
   checkA3Evidence,
   checkA3Dimensions,
   checkA5Independence,
   checkA3Retrieval,
+  CHECK_IMPL,
   loadUs,
   riskFromHits,
   verifyStage,
@@ -271,6 +273,7 @@ function goodArtifacts() {
       gray_strategy: '按租户白名单，先 2 个内部租户',
     },
     checklist: [],
+    adrs: [],
   }
 
   const adrs = [
@@ -287,6 +290,8 @@ function goodArtifacts() {
       references: ['IMPACT-007', 'DESIGN-002', 'R-004'],
     },
   ]
+
+  art40.adrs = adrs
 
   const art50 = {
     artifact: art50Header,
@@ -333,20 +338,10 @@ function goodArtifacts() {
   return {
     'ART-01': { baseline_id: baselineId, repository: 'org/etp@8f3a9c2', knowledge_graph: { status: 'committed', commit: '8f3a9c2', path: 'docs/', lag_commits: 0 }, platform_context: 'AGENTS.md#L0,L1', documentation: { docs: [] }, skills: 'cac-awf@1.0.0', runtime_channels: 'R1=off', modules: ['refund'] },
     'ART-10': art10,
-    'ART-11': md(art10Header, '# 后端范围\n\nBLK-001 BLK-003'),
     'ART-20': art20,
-    'ART-21': md(art20Header, '# 需求澄清'),
-    'ART-22': { decisions: [], deferred: [] },
     'ART-30': art30,
-    'ART-31': md(art30Header, '# 影响分析'),
-    'ART-32': { evidence: [] },
     'ART-40': art40,
-    'ART-41': md(art40Header, '# 技术设计\n\n## 8.3 DESIGN-002'),
-    'ART-42': adrs.map((a) => ({ path: `adrs/${a.id}.yaml`, doc: a })),
-    'ART-44': { files: [] },
     'ART-50': art50,
-    'ART-51': md(art50Header, '# 评审报告'),
-    'ART-52': { instructions: [] },
     paths: {},
     usRoot: '/tmp/x',
   }
@@ -404,7 +399,7 @@ test('阶段 pre_gate 集合与 constants 的 STAGE_PRE_GATE 表逐项一致', (
   assert.deepEqual(STAGE_PRE_GATE.A1, ['C13', 'C14'])
   assert.deepEqual(STAGE_PRE_GATE.A2, ['C01', 'C02'])
   assert.deepEqual(STAGE_PRE_GATE.A3, ['C03'])
-  assert.deepEqual(STAGE_PRE_GATE.A4, ['C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C18', 'C19', 'C20'])
+  assert.deepEqual(STAGE_PRE_GATE.A4, ['C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C19', 'C20'])
   assert.deepEqual(STAGE_PRE_GATE.A5, ['C08', 'C09', 'C12', 'C15'])
   assert.deepEqual(POST_GATE, ['C04', 'C10'])
 })
@@ -413,7 +408,7 @@ test('checksForStage = pre_gate + 迁移前 sweep', () => {
   assert.deepEqual(checksForStage('A1'), ['C12', 'C13', 'C14'])
   assert.deepEqual(checksForStage('A2'), ['C01', 'C02', 'C12'])
   assert.deepEqual(checksForStage('A3'), ['C03', 'C12'])
-  assert.deepEqual(checksForStage('A4'), ['C05', 'C06', 'C07', 'C11', 'C12', 'C15', 'C17', 'C18', 'C19', 'C20'])
+  assert.deepEqual(checksForStage('A4'), ['C05', 'C06', 'C07', 'C11', 'C12', 'C15', 'C17', 'C19', 'C20'])
   assert.deepEqual(checksForStage('A5'), ['C08', 'C09', 'C12', 'C15'])
   assert.deepEqual(checksForStage('A3', 'post_gate'), ['C04', 'C10'])
 })
@@ -433,15 +428,91 @@ test('risk 由 hits 算出，无命中不得低于 MEDIUM', () => {
   assert.equal(riskFromHits(['RSK-12']), 'INFO')
 })
 
-test('产物总表覆盖 ART-00…ART-52（不含已删除的 ART-02 / ART-03）', () => {
-  for (const id of ['ART-00', 'ART-01', 'ART-04', 'ART-10', 'ART-11', 'ART-20', 'ART-21', 'ART-22', 'ART-30', 'ART-31', 'ART-32', 'ART-40', 'ART-41', 'ART-42', 'ART-43', 'ART-44', 'ART-50', 'ART-51', 'ART-52']) {
+test('产物总表：10 个版本化事实源，无第二写者', () => {
+  for (const id of ['ART-00', 'ART-01', 'ART-04', 'ART-10', 'ART-20', 'ART-30', 'ART-40', 'ART-43', 'ART-50']) {
     assert.ok(ARTIFACTS[id], `缺 ${id}`)
   }
-  // ART-02 产物清单与 ART-03 工作流报告已精简：其内容由 ART-00 与 git 历史承载
-  assert.equal(ARTIFACTS['ART-02'], undefined, 'ART-02 应已删除')
-  assert.equal(ARTIFACTS['ART-03'], undefined, 'ART-03 应已删除')
+  assert.equal(Object.keys(ARTIFACTS).length, 9, '版本化产物应为 9 个')
+  // 已精简：清单/报告/证据/文件清单/决策/ADR 目录/修订指令都并入上游事实源
+  for (const id of ['ART-02', 'ART-03', 'ART-11', 'ART-21', 'ART-22', 'ART-31', 'ART-32', 'ART-41', 'ART-42', 'ART-44', 'ART-51', 'ART-52']) {
+    assert.equal(ARTIFACTS[id], undefined, `${id} 应已并入上游，不再是版本化产物`)
+  }
   assert.equal(ARTIFACTS['ART-43'].producer, 'adapter')
   assert.deepEqual(BUNDLE_PREFIX, { A1: 'A1', A2: 'A2', A3: 'A3', A4: 'A4', A5: 'A5' })
+})
+
+test('人读视图登记齐全，且每个都指向存在的事实源', () => {
+  for (const [vid, spec] of Object.entries(RENDERS)) {
+    assert.ok(ARTIFACTS[spec.from], `${vid} 的 from=${spec.from} 不是版本化产物`)
+    assert.ok(!ARTIFACTS[vid], `${vid} 不该同时是版本化产物：视图与事实源不能同号`)
+  }
+  assert.equal(Object.keys(RENDERS).length, 5, '五个阶段各一份人读视图')
+})
+
+test('LOAD_BY_STAGE 覆盖每个阶段的规则依赖（解析函数体，不靠人工记）', () => {
+  // 从 checks.mjs 源码里抽「每个 check 函数读了哪些产物」，再与该阶段的加载清单比对。
+  // 这样以后新增一条规则读到未加载的产物，会被立刻抓出来 —— 而不是悄悄变成 undefined
+  // 然后被当成「字段缺失」误报。
+  const src = readFileSync(new URL('../lib/checks.mjs', import.meta.url), 'utf8')
+  const deps = new Map()
+  for (const m of src.matchAll(/export function (check[A-Za-z0-9]+)\(art[\s\S]*?\n\}/g)) {
+    const body = m[0]
+    // 「按阶段选产物」模式（{ A3: art['ART-30'], A4: art['ART-40'], ... }[stage]）
+    // 只读当阶段那一个，不能算成全量依赖，否则会要求每个阶段都加载全部产物。
+    const stageKeyed = /\{\s*A3:\s*art\['ART-\d\d'\][\s\S]*?\}\[stage\]/.test(body)
+    let ids = [...new Set([...body.matchAll(/art\['(ART-\d\d)'\]/g)].map((x) => x[1]))]
+    if (stageKeyed) {
+      const map = new Map()
+      for (const k of body.matchAll(/(A[1-5]):\s*art\['(ART-\d\d)'\]/g)) map.set(k[1], k[2])
+      if (map.size > 0) {
+        // 记录成「每个阶段只依赖自己那份」
+        deps.set(`${m[1]}@stage`, map)
+        continue
+      }
+    }
+    if (ids.length > 0) deps.set(m[1], ids)
+  }
+  const fnOf = (checkId) => `check${checkId}`
+
+  for (const [stage, checkIds] of Object.entries(STAGE_PRE_GATE)) {
+    const loaded = new Set(LOAD_BY_STAGE[stage])
+    for (const cid of checkIds) {
+      const keyed = deps.get(`${fnOf(cid)}@stage`)
+      if (keyed) {
+        // 只要求当阶段那一份被加载
+        const only = keyed.get(stage)
+        if (only) assert.ok(loaded.has(only), `${stage} 的 ${cid} 读取 ${only}，但未加载`)
+        continue
+      }
+      const need = deps.get(fnOf(cid)) ?? []
+      for (const id of need) {
+        assert.ok(loaded.has(id), `${stage} 的 ${cid} 读取 ${id}，但 LOAD_BY_STAGE.${stage} 没有加载它`)
+      }
+    }
+  }
+  // 自检项（STAGE_SELF_CHECKS）同属退出条件，也要覆盖
+  const SELF = { A2: ['checkBaselineBehaviorSeparated'], A3: ['checkA3Evidence', 'checkA3Retrieval', 'checkA3Dimensions', 'checkA3Conflicts'], A4: ['checkA4Scope'], A5: ['checkA5Independence'] }
+  for (const [stage, fns] of Object.entries(SELF)) {
+    const loaded = new Set(LOAD_BY_STAGE[stage])
+    for (const fn of fns) {
+      for (const id of deps.get(fn) ?? []) {
+        assert.ok(loaded.has(id), `${stage} 的自检 ${fn} 读取 ${id}，但未加载`)
+      }
+    }
+  }
+})
+
+test('LOAD_BY_STAGE 覆盖每个阶段的规则依赖，且不引用未登记产物', () => {
+  for (const [stage, ids] of Object.entries(LOAD_BY_STAGE)) {
+    for (const id of ids) assert.ok(ARTIFACTS[id], `${stage} 加载了未登记的 ${id}`)
+  }
+  // A4 的 ADR/文件清单/证据都在 ART-40/ART-30 内，不需要额外产物
+  assert.ok(LOAD_BY_STAGE.A4.includes('ART-40'))
+  assert.ok(LOAD_BY_STAGE.A5.includes('ART-50'))
+  // 每个阶段最多 9 个文件（原先无条件 19 个）
+  for (const [stage, ids] of Object.entries(LOAD_BY_STAGE)) {
+    assert.ok(ids.length <= 9, `${stage} 加载 ${ids.length} 个文件，超过上限`)
+  }
 })
 
 // ── 2. 正例 ─────────────────────────────────────────────────────────────────
@@ -463,7 +534,6 @@ test('C08 正例通过', () => assert.equal(checkC08(good).passed, true))
 test('C11 正例通过', () => assert.equal(checkC11(good).passed, true))
 test('C13 正例通过', () => assert.equal(checkC13(good).passed, true))
 test('C14 正例通过', () => assert.equal(checkC14(good).passed, true))
-test('C18 正例通过', () => assert.equal(checkC18(good).passed, true))
 test('C20 正例通过（migration.required=false 有理由）', () => assert.equal(checkC20(good).passed, true))
 test('A3 证据模型正例通过', () => assert.equal(checkA3Evidence(good).passed, true))
 test('A3 检索留痕正例通过', () => assert.equal(checkA3Retrieval(good).passed, true))
@@ -783,13 +853,13 @@ test('负例：mandatory 触点无设计落点 → C05 FAIL', () => {
 
 test('负例：DESIGN 无 ADR 覆盖 → C06 FAIL', () => {
   const art = clone(good)
-  art['ART-42'] = []
+  art['ART-40'].adrs = []
   assert.equal(checkC06(art).passed, false)
 })
 
 test('负例：ADR 只有一个选项 → C06 FAIL（不是决策记录）', () => {
   const art = clone(good)
-  art['ART-42'][0].doc.options = [{ name: '唯一方案', selected: true }]
+  art['ART-40'].adrs[0].options = [{ name: '唯一方案', selected: true }]
   const r = checkC06(art)
   assert.equal(r.passed, false)
   assert.ok(r.failures.some((f) => f.includes('options 只有 1 个')))
@@ -797,7 +867,7 @@ test('负例：ADR 只有一个选项 → C06 FAIL（不是决策记录）', () 
 
 test('负例：被否决选项缺 rejected_because → C06 FAIL', () => {
   const art = clone(good)
-  delete art['ART-42'][0].doc.options[0].rejected_because
+  delete art['ART-40'].adrs[0].options[0].rejected_because
   const r = checkC06(art)
   assert.equal(r.passed, false)
   assert.ok(r.failures.some((f) => f.includes('rejected_because')))
@@ -899,20 +969,14 @@ test('负例：text 与 description 合并 → C14 FAIL', () => {
   assert.ok(r.failures.some((f) => f.includes('description')))
 })
 
-test('负例：手改 Markdown → C18 FAIL', () => {
-  const art = clone(good)
-  art['ART-31'].header.source_hash = 'sha256:deadbeef'
-  const r = checkC18(art)
-  assert.equal(r.passed, false)
-  assert.ok(r.failures.some((f) => f.includes('source_hash')))
-})
-
-test('负例：渲染件版本与事实源不符 → C18 FAIL', () => {
-  const art = clone(good)
-  art['ART-41'].header.version = 2
-  const r = checkC18(art)
-  assert.equal(r.passed, false)
-  assert.ok(r.failures.some((f) => f.includes('version')))
+test('C18 已退役：编号保留但不在任何阶段的执行集合里', () => {
+  assert.ok(CHECKS.C18, 'C18 编号保留，不得复用或改义')
+  assert.equal(CHECKS.C18.retired, true)
+  assert.equal(CHECK_IMPL.C18, undefined, 'C18 不应再有实现')
+  for (const ids of Object.values(STAGE_PRE_GATE)) {
+    assert.ok(!ids.includes('C18'), 'C18 不得出现在任何阶段的 pre_gate 集合')
+  }
+  assert.ok(!checksForStage('A4').includes('C18'))
 })
 
 test('负例：A5 FAIL 结论 → C08 FAIL', () => {

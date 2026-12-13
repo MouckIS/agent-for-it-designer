@@ -196,31 +196,31 @@ paths:
   # ── 产物模板 ──
   template.source:
     path: .cac/skills/cac-doc-writing/references/source-template.md
-    stores: ART-10 / ART-11 模板
+    stores: ART-10 模板（含 backend_scope；ART-11 视图由 --render 生成）
     readers: [A1]
     missing: fallback-skeleton
 
   template.requirement:
     path: .cac/skills/cac-doc-writing/references/requirement-template.md
-    stores: ART-20 / ART-21 / ART-22 模板
+    stores: ART-20 模板（含 decisions[]；ART-21 视图由 --render 生成）
     readers: [A2]
     missing: fallback-skeleton
 
   template.impact:
     path: .cac/skills/cac-doc-writing/references/impact-template.md
-    stores: ART-30 / ART-31 / ART-32 模板
+    stores: ART-30 模板（含 impacts[].evidence[]；ART-31 视图由 --render 生成）
     readers: [A3]
     missing: fallback-skeleton
 
   template.design:
     path: .cac/skills/cac-doc-writing/references/design-template.md
-    stores: ART-40 / ART-41 / ART-42 / ART-44 模板
+    stores: ART-40 模板（含 adrs[] 与 file_changes[]；ART-41 视图由 --render 生成）
     readers: [A4]
     missing: fallback-skeleton
 
   template.review:
     path: .cac/skills/cac-doc-writing/references/review-template.md
-    stores: ART-50 / ART-51 / ART-52 模板
+    stores: ART-50 模板（含 revision_instructions[]；ART-51 视图由 --render 生成）
     readers: [A5]
     missing: fallback-skeleton
 

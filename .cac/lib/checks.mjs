@@ -13,9 +13,9 @@
  * 真正需要语义判断的子项单独抛出进 pendingHuman，不在这里伪装成通过。
  */
 
-import { existsNonEmpty, listYamlFiles, readMarkdown, readYaml } from './artifacts.mjs'
+import { existsNonEmpty, readYaml } from './artifacts.mjs'
 import { asArray, asObject, isNonEmptyString } from './util.mjs'
-import { BATCH_SWEEP, STAGE_PRE_GATE, TRANSITION_SWEEP } from './constants.mjs'
+import { BATCH_SWEEP, LOAD_BY_STAGE, STAGE_PRE_GATE, TRANSITION_SWEEP } from './constants.mjs'
 import {
   ARTIFACTS,
   A3_ANALYSIS_MODES,
@@ -59,20 +59,30 @@ function result(id, { passed = true, failures = [], pendingHuman = [], vacuous =
 
 
 /**
- * 载入一个 US 的全部产物。
+ * 载入一个 US 的产物。**按阶段加载**，不遍历全表。
+ *
+ * 为什么不再全量加载：原先 `--stage A1` 也把 19 个产物全读一遍，一次 US 跑 6 次
+ * verify 等于 114 次读盘，其中大半与当阶段规则无关。现在只读 `LOAD_BY_STAGE[stage]`
+ * 列出的文件（A1 读 3 个、A4 读 7 个、门禁读 9 个）。
+ *
+ * 未加载的 ID 不出现在 `art` 里（不是 null）—— 规则若读取它得到 undefined 会走
+ * 「字段缺失」分支，因此 `LOAD_BY_STAGE` 必须覆盖该阶段所有规则的实际依赖；
+ * 覆盖性由 `.cac/test/structure.test.mjs` 静态比对，不靠人工记。
+ *
  * 缺失的产物为 null —— 检查规则据此判「字段缺失」，而不是跳过该规则。
  */
-export function loadUs(usRoot) {
+export function loadUs(usRoot, stage = null) {
+  const ids = stage && LOAD_BY_STAGE[stage] ? LOAD_BY_STAGE[stage] : Object.keys(ARTIFACTS)
   /** @type {Record<string, any>} */
   const art = {}
   /** @type {Record<string, string>} */
   const paths = {}
-  for (const [id, spec] of Object.entries(ARTIFACTS)) {
+  for (const id of ids) {
+    const spec = ARTIFACTS[id]
+    if (!spec) continue
     const path = `${usRoot}/${spec.dir}/${spec.file}`
     paths[id] = path
-    if (spec.kind === 'yaml') art[id] = readYaml(path)
-    else if (spec.kind === 'md') art[id] = readMarkdown(path)
-    else if (spec.kind === 'yaml-dir') art[id] = listYamlFiles(path).map((p) => ({ path: p, doc: readYaml(p) }))
+    art[id] = readYaml(path)
   }
   return { art, paths, usRoot }
 }
@@ -251,7 +261,8 @@ export function checkC01(art) {
 export function checkC02(art) {
   const req = art['ART-20']
   if (!req) return result('C02', { passed: false, failures: ['ART-20 缺失'] })
-  const decisions = art['ART-22']
+  // 决策记录已并入 ART-20.decisions[]：一个写者、一次读盘，C02 不再跨文件对账
+  const decisions = { decisions: asObject(req).decisions }
   const decIds = new Set([
     ...asArray(asObject(decisions).decisions).map((d) => d.id),
     ...asArray(asObject(decisions).decisions).flatMap((d) => asArray(d.affects_rules)),
@@ -754,11 +765,19 @@ export function checkC05(art) {
   return result('C05', { passed: failures.length === 0, failures, evidence: { mandatory: mandatory.length } })
 }
 
+/**
+ * ADR 集已并入 ART-40.adrs[]（原先每个 ADR 一个文件，一次 A4 校验要 glob 目录 + N 次读）。
+ * 所有读 ADR 的地方走这一个函数，避免「有的规则读文件、有的读字段」。
+ */
+function adrsOf(art) {
+  return asArray(asObject(art['ART-40']).adrs)
+}
+
 /** C06：每个 DESIGN 被 ADR 覆盖；需要迁移时必须存在 ADR。 */
 export function checkC06(art) {
   const design = art['ART-40']
   if (!design) return result('C06', { passed: false, failures: ['ART-40 缺失'] })
-  const adrs = asArray(art['ART-42']).map((x) => x.doc).filter(Boolean)
+  const adrs = adrsOf(art)
   const adrRefs = new Set(adrs.flatMap((a) => asArray(a.references)))
   const designs = asArray(design.designs)
   const failures = []
@@ -854,7 +873,7 @@ export function checkA4Scope(art) {
   const pendingHuman = []
   const changes = asArray(design.file_changes)
   const added = changes.filter((f) => f.operation === 'add')
-  const adrs = asArray(art['ART-42']).map((x) => x.doc).filter(Boolean)
+  const adrs = adrsOf(art)
   const adrBlob = adrs.map((a) => `${a.id} ${a.title} ${asArray(a.consequences).join(' ')}`).join('\n')
 
   if (changes.length > FILE_CHANGES_MAX && !/文件变更数|file_changes|规模/.test(adrBlob)) {
@@ -1031,10 +1050,16 @@ function dedupeById(list) {
   return list.filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true)))
 }
 
-/** section 必须能在 ART-41 中定位（C17）。 */
+/**
+ * section 定位锚点（C17）。
+ *
+ * 原先靠「ART-41 渲染件正文里能找到 design_id」来验证，但 ART-41 现在是按需渲染的
+ * 人读视图，可能根本不存在 —— 拿一个可选视图当判定依据，等于让「有没有渲染」决定
+ * 覆盖矩阵是否可复算。改为对比 `designs[].section` 这个结构化字段（A4 写入事实源）。
+ */
 function sectionOf(design) {
   const anchor = isNonEmptyString(design.section) ? design.section : design.id
-  return `${design.id}（ART-41 §${anchor}）`
+  return `${design.id}（ART-40 §${anchor}）`
 }
 
 /** C17：覆盖矩阵每一行可复算。 */
@@ -1052,8 +1077,7 @@ export function checkC17(art, coverage) {
     ...asArray(req.acceptance_criteria).map((a) => a.id),
     ...asArray(imp.impacts).map((i) => i.id),
   ])
-  const designIds = new Set(asArray(design.designs).map((d) => d.id))
-  const art41 = asObject(art['ART-41']).text ?? ''
+  const designIds = new Map(asArray(design.designs).map((d) => [d.id, d]))
   const failures = []
 
   for (const row of rows) {
@@ -1073,8 +1097,15 @@ export function checkC17(art, coverage) {
       if (!isNonEmptyString(row.design_id)) failures.push(`行 ${label} status=${row.status} 却缺 design_id`)
       if (!isNonEmptyString(row.section)) {
         failures.push(`行 ${label} 缺 section`)
-      } else if (art41 && !art41.includes(row.design_id)) {
-        failures.push(`行 ${label} 的 section 声称在 ART-41，但 ART-41 中找不到 ${row.design_id}`)
+      } else {
+        // section 必须与 designs[].section 对得上：矩阵是机械投影，不得自造章节号
+        const d = designIds.get(row.design_id)
+        const want = sectionOf(d ?? { id: row.design_id })
+        if (!d) {
+          // design_id 已在上方报过，这里不重复报
+        } else if (!row.section.includes(String(d.section ?? d.id))) {
+          failures.push(`行 ${label} 的 section「${row.section}」与 ${d.id}.section「${d.section ?? d.id}」不一致（期望 ${want}）`)
+        }
       }
       if (row.status === 'Partial' && !isNonEmptyString(row.note)) failures.push(`行 ${label} status=Partial 必须写 note`)
     }
@@ -1184,7 +1215,7 @@ export function checkA5Independence(art) {
   return { id: 'A5-INDEP', passed: failures.length === 0, failures, pendingHuman, evidence: { queries: queries.length } }
 }
 
-// ── 跨阶段：C09 / C12 / C15 / C16 / C18 / C19 ────────────────────────────────
+// ── 跨阶段：C09 / C12 / C15 / C16 / C19 ──────────────────────────────────────
 
 /** C09：A2–A5 的 *_ref 与当前上游版本一致；*_text 类重渲染可豁免。 */
 export function checkC09(art) {
@@ -1213,9 +1244,9 @@ export function checkC09(art) {
     }
   }
 
-  // bundle 内所有文件版本必须相同
+  // bundle 内所有文件版本必须相同（只比版本化产物，人读视图不参与）
   const byBundle = new Map()
-  for (const id of ['ART-10', 'ART-11', 'ART-20', 'ART-21', 'ART-22', 'ART-30', 'ART-31', 'ART-32', 'ART-40', 'ART-41', 'ART-44', 'ART-50', 'ART-51', 'ART-52']) {
+  for (const id of Object.keys(ARTIFACTS)) {
     const doc = art[id]
     if (!doc) continue
     const header = Array.isArray(doc) ? null : (asObject(doc).artifact ?? doc)
@@ -1320,59 +1351,18 @@ export function checkC16(art, { portfolio = null } = {}) {
 }
 
 /**
- * C18：双产物一致。
- *   render.version == source.version
- *   render.source_hash == source.content_hash
- *   render.artifact.id == source.artifact.id
- * render_revision 不参与。
+ * C18（已退役）：双产物一致性。
+ *
+ * 原判定是「渲染件的 source_hash 等于事实源的 content_hash」，用来抓「有人手改了
+ * Markdown」。v2 精简后人读视图（ART-11/21/31/41/51）不再是版本化产物：
+ * 它们由 `verify.mjs --render` 从事实源现取现生成，产物目录里可有可无。
+ * 既然没有 source_hash，就没有可比对的字段，这条规则失去判定对象。
+ *
+ * **编号保留、不复用**（编号纪律：一旦发布不得复用、不得改义）。它已从
+ * `STAGE_PRE_GATE` 中移除，`CHECK_IMPL` 也不再登记，因此 verify 永不执行它。
+ * 「手改马克down」这个风险并未消失，而是换了防线：视图不参与任何判定，
+ * 改它不会影响机器结论，也不会被误读为「已批准」—— 判定只读事实源。
  */
-export function checkC18(art, { computedHashes = null } = {}) {
-  const PAIRS = [
-    ['ART-10', 'ART-11'],
-    ['ART-20', 'ART-21'],
-    ['ART-30', 'ART-31'],
-    ['ART-40', 'ART-41'],
-    ['ART-50', 'ART-51'],
-  ]
-  const failures = []
-  let checked = 0
-  for (const [srcId, mdId] of PAIRS) {
-    const src = art[srcId]
-    const md = art[mdId]
-    if (!src) {
-      failures.push(`${srcId} 事实源缺失`)
-      continue
-    }
-    if (!md) {
-      failures.push(`${mdId} 渲染件缺失：Markdown 只能由 YAML 渲染，不得缺失`)
-      continue
-    }
-    checked += 1
-    const sHeader = asObject(src).artifact
-    const rHeader = asObject(md).header
-    if (!sHeader || !rHeader) {
-      failures.push(`${srcId}/${mdId} 缺 artifact 公共头`)
-      continue
-    }
-    if (sHeader.id !== rHeader.id) failures.push(`${mdId}.artifact.id=${rHeader.id} 与 ${srcId} 的 ${sHeader.id} 不一致`)
-    if (sHeader.version !== rHeader.version) failures.push(`${mdId}.version=${rHeader.version} 与 ${srcId} 的 ${sHeader.version} 不一致`)
-
-    const expected = computedHashes?.[srcId] ?? sHeader.content_hash
-    if (!isNonEmptyString(sHeader.content_hash)) {
-      failures.push(`${srcId}.artifact.content_hash 缺失`)
-    } else if (computedHashes?.[srcId] && computedHashes[srcId] !== sHeader.content_hash) {
-      failures.push(`${srcId} 的 content_hash 与实际内容不符：文件被手工改过但未重算哈希`)
-    }
-    if (!isNonEmptyString(rHeader.source_hash)) {
-      failures.push(`${mdId}.artifact.source_hash 缺失`)
-    } else if (isNonEmptyString(sHeader.content_hash) && rHeader.source_hash !== sHeader.content_hash) {
-      failures.push(`${mdId}.source_hash 与 ${srcId}.content_hash 不一致：Markdown 被手工编辑过`)
-    } else if (isNonEmptyString(expected) && rHeader.source_hash !== expected) {
-      failures.push(`${mdId}.source_hash 与实际事实源哈希不一致`)
-    }
-  }
-  return result('C18', { passed: failures.length === 0, failures, evidence: { pairs: checked } })
-}
 
 /** C19：引用文档 status=ACTIVE 且 applicable_modules 与本 US 模块交集非空。 */
 export function checkC19(art, { baseline = null, usModules = [] } = {}) {
@@ -1434,9 +1424,10 @@ export const CHECK_IMPL = {
   C15: checkC15,
   C16: checkC16,
   C17: checkC17,
-  C18: checkC18,
   C19: checkC19,
   C20: checkC20,
+  // C18 已退役：人读视图不再版本化，无 source_hash 可比对。编号保留不复用，
+  // 但它既不在 STAGE_PRE_GATE 也不在本表里，verify 永不执行。
   // C04 / C10 是 post_gate，见 gates.mjs（需要 manifest / approvals 才能判）
 }
 
@@ -1444,11 +1435,37 @@ export const CHECK_IMPL = {
  * 各阶段除 C 规则外的**自检附加项**（不是 C 规则编号，但属该阶段退出条件）。
  * 它们与 C 规则同轮报告，但不得冒充 C 规则进入 M1 统计。
  */
+/**
+ * 事实源哈希自洽（取代 C18 中「事实源被手改但未重算」那一半）。
+ *
+ * C18 退役时它原本还兼管一件事：如果 YAML 正文被手改却没重算 content_hash，
+ * 就该报出来。这条风险不因视图降级而消失 —— 哈希登记仍在（ART-02 的版本审计、
+ * 门禁哈希链都依赖它），所以单独留一个自检项把它接住。
+ *
+ * 只对**已写 content_hash** 的产物判：头里没有该字段说明走的是精简路径，不算缺陷。
+ */
+export function checkSourceHashes(art, { computedHashes = null } = {}) {
+  const failures = []
+  let checked = 0
+  if (!computedHashes) return { id: 'SRC-HASH', passed: true, failures, vacuous: true, pendingHuman: [] }
+  for (const [id, expected] of Object.entries(computedHashes)) {
+    const doc = art[id]
+    if (!doc || Array.isArray(doc)) continue
+    const declared = asObject(asObject(doc).artifact).content_hash
+    if (!isNonEmptyString(declared)) continue
+    checked += 1
+    if (declared !== expected) {
+      failures.push(`${id} 的 content_hash 与实际内容不符：事实源被手工改过但未重算哈希`)
+    }
+  }
+  return { id: 'SRC-HASH', passed: failures.length === 0, failures, vacuous: checked === 0, pendingHuman: [] }
+}
+
 export const STAGE_SELF_CHECKS = {
-  A2: [checkBaselineBehaviorSeparated],
-  A3: [checkA3Evidence, checkA3Retrieval, checkA3Dimensions, checkA3Conflicts],
-  A4: [checkA4Scope],
-  A5: [checkA5Independence],
+  A2: [checkBaselineBehaviorSeparated, checkSourceHashes],
+  A3: [checkA3Evidence, checkA3Retrieval, checkA3Dimensions, checkA3Conflicts, checkSourceHashes],
+  A4: [checkA4Scope, checkSourceHashes],
+  A5: [checkA5Independence, checkSourceHashes],
 }
 
 /**

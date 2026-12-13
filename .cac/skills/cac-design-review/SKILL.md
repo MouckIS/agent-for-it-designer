@@ -200,7 +200,7 @@ target_agent: A3                 # A1 | A2 | A3 | A4
 return_to: A3
 issues:
   - REVIEW-003
-invalidated_artifacts: [ART-30, ART-31, ART-32]
+invalidated_artifacts: [ART-30]
 preserved_artifacts: [ART-10, ART-20, ART-40]
 required_response:
   - "逐条回应 REVIEW-003：补充 IMPACT-012 的证据与风险"

@@ -264,8 +264,8 @@ async function dispatchA1({ assetsTotal, revision }) {
     const taskId = `wf1-a1-${String(i + 1).padStart(3, '0')}`
     // 写范围两两不相交：每个分片写自己的识读卡文件，最后由归集实例合并
     const scope = shards === 1
-      ? ['01-source/source-package.yaml', '01-source/backend-scope.md', '01-source/raw.md', '01-source/assets/']
-      : ['01-source/source-package.yaml', '01-source/backend-scope.md', '01-source/raw.md', '01-source/assets/', `01-source/shards/${taskId}.yaml`]
+      ? ['01-source/source-package.yaml', '01-source/raw.md', '01-source/assets/']
+      : ['01-source/source-package.yaml', '01-source/raw.md', '01-source/assets/', `01-source/shards/${taskId}.yaml`]
     tasks.push({ taskId, scope, shard: shards === 1 ? null : `${i + 1}/${shards}` })
   }
 
@@ -331,7 +331,7 @@ async function mergeA1Shards(results, failedTasks) {
       failedTasks.length > 0 ? `未产出的分片：${failedTasks.join(', ')}（必须登记 GAP，不得当作已完成）` : '全部分片均已产出',
       '',
       `输入：${US_ROOT}/01-source/shards/*.yaml`,
-      `输出（唯一写范围）：${US_ROOT}/01-source/source-package.yaml、${US_ROOT}/01-source/backend-scope.md`,
+      `输出（唯一写范围）：${US_ROOT}/01-source/source-package.yaml`,
       '',
       '要求：',
       '- 合并识读卡，保留每张图的 text（逐字照录）与 description（客观描述），不得改写或概括 text',
@@ -347,7 +347,7 @@ async function mergeA1Shards(results, failedTasks) {
 }
 
 async function dispatchA2({ revision, answers }) {
-  const inputs = ['01-source/source-package.yaml（ART-10，冻结版本）', '01-source/backend-scope.md（ART-11）']
+  const inputs = ['01-source/source-package.yaml（ART-10，冻结版本，含 backend_scope 段）']
   const extra = answers
     ? [
         '',
