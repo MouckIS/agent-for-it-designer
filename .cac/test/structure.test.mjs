@@ -94,9 +94,21 @@ test('两个 Workflow 脚本齐全', () => {
 })
 
 test('适配器模块齐全', () => {
-  for (const f of ['constants.mjs', 'checks.mjs', 'gates.mjs', 'state.mjs', 'artifacts.mjs', 'yaml.mjs', 'util.mjs', 'verify.mjs']) {
+  for (const f of ['constants.mjs', 'checks.mjs', 'gates.mjs', 'state.mjs', 'artifacts.mjs', 'yaml.mjs', 'util.mjs', 'verify.mjs', 'fetch.mjs']) {
     assert.ok(existsSync(join(ROOT, 'lib', f)), `缺 lib/${f}`)
   }
+})
+
+test('取数器不依赖任何 npm 包，且不引入模型能力', () => {
+  const src = readFileSync(join(ROOT, 'lib/fetch.mjs'), 'utf8')
+  // 零依赖：只允许 node: 内置模块与相对路径
+  const imports = [...src.matchAll(/from '([^']+)'/g)].map((m) => m[1])
+  for (const spec of imports) {
+    assert.ok(spec.startsWith('node:') || spec.startsWith('./'), `fetch.mjs 引入了非内置依赖：${spec}`)
+  }
+  // 取数器不得写任何「判断字段」：只能留空待 A1 补
+  assert.ok(!/parse_status:\s*['"]parsed['"]/.test(src), 'fetch.mjs 不得替模型编造 parse_status')
+  assert.ok(src.includes('pending_agent_completion'), 'fetch.mjs 必须显式标记未完成')
 })
 
 test('五类产物模板齐全', () => {

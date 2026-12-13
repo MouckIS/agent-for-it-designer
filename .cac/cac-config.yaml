@@ -101,7 +101,7 @@ paths:
 
   skills.cac-requirement-fetch:
     path: .cac/skills/cac-requirement-fetch/SKILL.md
-    stores: US 平台对接：按 US 编号取回正文/附件/图片（占位，命令行待补充）
+    stores: US 取数契约：产物格式、幂等与版本规则、失败处置（执行体是 lib/fetch.mjs）
     readers: [A1]
     missing: ignore
 
@@ -245,6 +245,22 @@ defaults:
   budget_floor: 50000
   risk_default: MEDIUM    # 无 RSK 命中不得低于 MEDIUM
   artifact_status_draft: draft
+
+# ── US 取数源（.cac/lib/fetch.mjs 读这一段）──────────────────────────────────
+#
+# 「按 US 编号取回正文与附件」是固定的 IO，不需要 Agent 判断：
+# 同样的输入必须得到同样的快照与同样的哈希，所以它由代码执行，本段是它的唯一登记处。
+#
+# source 支持两种形态（按前缀自动判别）：
+#   本地文件     docs/requirements/{us_id}.md
+#               → 同名的同名目录（去掉 .md）下的文件全部作为附件
+#   HTTP 端点    https://platform.internal/api/us/{us_id}
+#               → 端点返回 { body, attachments:[{name,url}], external_refs:[{url,title}] }
+#
+# {us_id} 会被替换成实际 US 编号。留空则必须用 --source 显式给出。
+fetch:
+  source: null
+  timeout_ms: 30000
 
 # 变更分级只裁剪深度，不裁剪门禁；降级只能由人在 G1 显式确认
 change_tier:

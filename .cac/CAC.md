@@ -83,7 +83,7 @@
 │   ├── cac-runtime-evidence/     # 领域：运行时取证通道与授权红线
 │   ├── cac-design-review/        # 领域：八层评审与修订指令
 │   ├── cac-checklists/           # 领域：项目特有检查项（占位）
-│   ├── cac-requirement-fetch/    # 领域：US 平台对接（占位）
+│   ├── cac-requirement-fetch/    # 领域：US 取数契约（执行体：lib/fetch.mjs）
 │   ├── cac-start/                # 操作：登记基线、初始化
 │   ├── cac-run/                  # 操作：按状态推进
 │   ├── cac-gate/                 # 操作：G1/G2/G3 人工门禁
