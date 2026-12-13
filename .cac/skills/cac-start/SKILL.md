@@ -23,7 +23,7 @@ cac-start <US-ID> --run-mode <draft|final> [--tier <T0|T1|T2>] [--worktree <绝�
 
 | 参数 | 必填 | 说明 |
 | --- | --- | --- |
-| `US-ID` | ✅ | 格式 `USYYYYMMXXXXXX`。**只需编号**：US 正文、附件与图片由 A1 调 `cac-requirement-fetch` 按编号取回 |
+| `US-ID` | ✅ | 格式 `USYYYYMMXXXXXX`。**只需编号**：正文与附件由确定性取数器 `lib/fetch.mjs` 按编号取回（纯 IO，不用模型） |
 | `--run-mode` | ✅ | `draft` / `final`。**没有默认值，缺失即拒绝启动** |
 | `--tier` | ❌ | `T0`/`T1`/`T2`，缺省 `T1` |
 | `--worktree` | ✅ | 本 US 的代码工作树绝对路径 |

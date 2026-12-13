@@ -2,7 +2,7 @@
 
 用 Claude Code 类 coding agent 完成存量 Spring Boot SaaS 系统的**需求澄清、代码影响分析、技术设计、设计评审**。
 
-本仓库交付的是可直接落地的 **subagent / workflow / skill / command** 资产，不是应用代码。使用方式见 [USAGE.md](USAGE.md)，设计依据见 [Agent技术方案设计-最终版-V1.md](Agent技术方案设计-最终版-V1.md)。
+本仓库交付的是可直接落地的 **subagent / workflow / skill / command** 资产，不是应用代码。使用方式见 [USAGE.md](USAGE.md)，设计依据见 [Agent技术方案设计-DS-V5.md](Agent技术方案设计-DS-V5.md)，演进路线见 [未来规划-可迁移技术分析系统.md](未来规划-可迁移技术分析系统.md)。
 
 ## 1. 它是什么
 
@@ -13,6 +13,7 @@
 | 子代理 | `.claude/agents/*.md` | A0 执行（Preflight/校验/登记）、A1 获取、A2 澄清、A3 影响、A4 设计、A5 评审 |
 | 技能 | `.claude/skills/*/SKILL.md` | **操作技能**：`etp-awf-start`/`-run`/`-batch`/`-gate`/`-status`/`-rerun`/`-review`（主线程加载）；**领域技能**：流程协议、SaaS 检查、文档模板、三级检索、数据设计、接口/MQ 设计、平台能力、运行时证据、评审标准 |
 | 知识层 | `AGENTS.md` 第 1–3 章、`docs/knowledge/` | 财经云架构（L0）、ETP 边界（L1）、模块知识（L2）、术语表、检索纪律 |
+| 参考资料 | `docs/reference/` | 五个开源仓库（Superpowers / Everything Claude Code / Matt Pocock Skills / Trail of Bits / Spring Boot Skills）的中文研究笔记与核心译稿，按 A1–A5 逐条对照可吸收的做法，见 [docs/reference/README.md](docs/reference/README.md) |
 
 命令已并入技能：`.claude/commands/` 不再存在，原七条 `/etp-awf-*` 命令现为 `.claude/skills/etp-awf-*/SKILL.md`，由主线程显式加载。
 
@@ -161,6 +162,34 @@ A4 FAIL 输出 `revision-instructions.yaml`，按 `return_to` 只重跑最早受
 - 不替代人工需求判断与架构决策；它只负责把决策过程结构化、把证据摆出来。
 - 不保证「一次生成即正确」；质量来自门禁、证据与独立评审，而不是模型自信。
 
+## 7.1 未来演进
+
+本文档描述的是**当前**实现。模型半年一升级，需要提前回答「换模型时什么要重做、什么不该重做」：
+
+| 层 | 内容 | 换模型后 |
+| --- | --- | --- |
+| 资产层 | 代码图谱、业务知识、工程工具、技术约束、产物规范、评测集 | **不该过期** |
+| 编排层 | 17 状态机、G1/G2/G3、C01–C24、ART 协议 | 可用（与模型能力无关） |
+| 执行层 | A1–A5 拆几个子代理、prompt、上下文装配、检索配额 | **可能整体作废** |
+
+判定「能不能砍掉执行层」的唯一依据是**历史需求评测集**，不是直觉。完整方案（五项资产怎么建、评测集怎么标、模型升级时怎么切换、什么条件下才允许删架构）见 [未来规划-可迁移技术分析系统.md](未来规划-可迁移技术分析系统.md)。
+
+当前状态：评测集尚未建立（DS-V5 的 `INF-09` 标为二期），因此**现阶段任何「新模型更好」「加图谱更好」的结论都没有数据支撑**。
+
 ## 8. 兼容其他 coding agent
 
 结构与 Claude Code 一致。若使用 `.codebuddy/` 或其他目录约定，把 `.claude/agents`、`.claude/skills`、`.claude/commands`、`.claude/workflows` 同步复制过去即可；入口约定以 `AGENTS.md`/`CLAUDE.md` 为准。
+
+## 9. 参考资料目录
+
+`docs/reference/` 存放五个上游开源仓库的研究资料（**不是本工作流的一部分**，是设计参考）：
+
+| 需求 | 仓库 | 本地入口 |
+| --- | --- | --- |
+| US 需求澄清 | Superpowers | [brainstorming](docs/reference/superpowers/skills/brainstorming/SKILL.md) |
+| 代码影响分析 | Everything Claude Code | [change-impact](docs/reference/everything-claude-code/skills/change-impact/SKILL.md) |
+| 技术方案设计 | Matt Pocock Skills | [to-spec](docs/reference/matt-pocock-skills/skills/to-spec/SKILL.md) |
+| 技术方案独立评审 | Trail of Bits | [differential-review](docs/reference/trail-of-bits/differential-review/SKILL.md) |
+| Java 技术实现 | Spring Boot Skills | [multi-tenancy](docs/reference/spring-boot-skills/multi-tenancy/SKILL.md) |
+
+全部译稿为 **AI 初译，待人工校对**。体例见 [translation-spec.md](docs/reference/translation-spec.md)，许可证义务见 [licenses.md](docs/reference/licenses.md)（`trail-of-bits/` 为 CC BY-SA 4.0，与本仓库 Apache-2.0 分离）。

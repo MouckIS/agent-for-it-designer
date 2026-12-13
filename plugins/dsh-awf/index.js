@@ -2,7 +2,7 @@
  * dsh-awf — 把 AWF 技术方案设计工作流做成 DeepSeek Harness 能力。
  *
  * 规则语义的唯一事实源是 `.claude/skills/etp-awf-workflow/references/`（设计依据：
- * `Agent技术方案设计-最终版-V1.md`）；`plugins/dsh-awf/skills/` 是它的同步副本。
+ * `Agent技术方案设计-DS-V5.md`）；`plugins/dsh-awf/skills/` 是它的同步副本。
  *
  * 三件事必须同时成立，插件才有意义：
  *

@@ -35,7 +35,7 @@ node .cac/lib/verify.mjs --us <US-ID> --stage A2
 
 | 项 | 内容 |
 | --- | --- |
-| 审批对象 | `ART-11`（后端范围）、`ART-20`（结构化需求）、`ART-22`（决策记录） |
+| 审批对象 | `ART-20`（结构化需求包，含决策记录）；视图 `--render ART-11` / `--render ART-21` 仅供参考 |
 | 十条阻断项 | 逐条 `pass`/`hit` + 具体编号 |
 | 待决策项 | `decision-log.yaml` 中 `status=pending` 的 DEC（逐条列 options） |
 | 未关闭 OQ | `blocking=true` 且 `status=open` |
@@ -51,7 +51,7 @@ node .cac/lib/verify.mjs --us <US-ID> --stage A3
 
 | 项 | 内容 |
 | --- | --- |
-| 审批对象 | `ART-30`（影响包）、`ART-31`（影响分析）、`ART-32`（证据清单） |
+| 审批对象 | `ART-30`（影响包，含证据清单）；视图 `--render ART-31` 仅供参考 |
 | 四条阻断项 | 逐条 `pass`/`hit` |
 | **`gateSignals`** | **首屏置顶**：`blocker` / `high` / `mandatory` / `evidence_gaps` |
 | BLOCKER 逐条 | 必须三选一：`accepted`（带 `mitigation`）/ `fixed` / `rejected`（说明为何 RSK 命中但实际不成立） |
@@ -69,7 +69,7 @@ node .cac/lib/verify.mjs --us <US-ID> --stage A5
 
 | 项 | 内容 |
 | --- | --- |
-| 审批对象 | `ART-40`（设计包）、`ART-43`（覆盖矩阵）、`ART-44`（文件清单）、`ART-42`（ADR 集）、`ART-51`（评审报告） |
+| 审批对象 | `ART-40`（设计包，含 ADR 与文件清单）、`ART-43`（覆盖矩阵）、`ART-50`（评审报告） |
 | 七条前置 + 三条额外前置 | 逐条 `pass`/`hit` |
 | **已知未覆盖** | `ART-43` 的 `Missing` 行逐条列出，`notes` 里必须写「已知 N 处未覆盖，已接受」 |
 | A5 结论 | `PASS` / `CONDITIONAL_PASS`（条件须全部 closed） |
@@ -122,7 +122,7 @@ approvals:
     accepted_gaps: [IMPACT-011]
     pending_items: []
     rejected_to: null
-    subjects: [ART-30, ART-31, ART-32]
+    subjects: [ART-30]
     prev_approval_hash: sha256:...   # 哈希链，防断链
 ```
 

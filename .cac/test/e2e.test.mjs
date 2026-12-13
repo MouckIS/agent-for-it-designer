@@ -9,7 +9,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -39,10 +39,20 @@ function test(name, fn) {
 function runVerify(args) {
   try {
     const out = execFileSync('node', [VERIFY, ...args], { encoding: 'utf8' })
-    return { code: 0, json: JSON.parse(out) }
+    return { code: 0, json: JSON.parse(out), stdout: out }
   } catch (error) {
     const stdout = error.stdout ?? ''
-    return { code: error.status ?? 1, json: stdout ? JSON.parse(stdout) : null, stderr: error.stderr ?? '' }
+    return { code: error.status ?? 1, json: stdout ? JSON.parse(stdout) : null, stderr: error.stderr ?? '', stdout }
+  }
+}
+
+/** --render 输出的是 Markdown 而不是 VERIFY_SCHEMA，不能走 JSON 解析。 */
+function runVerifyText(args) {
+  try {
+    const out = execFileSync('node', [VERIFY, ...args], { encoding: 'utf8' })
+    return { code: 0, stdout: out }
+  } catch (error) {
+    return { code: error.status ?? 1, stdout: error.stdout ?? '', stderr: error.stderr ?? '' }
   }
 }
 
@@ -294,28 +304,18 @@ const art50 = {
   checklist: [{ id: 'S05', result: 'pass', reason: null }],
 }
 
-// 事实源落盘前算好 content_hash；渲染件的 source_hash 指向它（C18）
+// 事实源落盘前算好 content_hash（哈希纪律仍适用：改正文必须重算）
+art40.adrs = [adr]
 for (const doc of [art10, art20, art30, art40, art50]) {
   doc.artifact.content_hash = contentHashOf(doc)
 }
 write(join(usRoot, '01-source/source-package.yaml'), art10)
 write(join(usRoot, '02-requirement/requirement-package.yaml'), art20)
-write(join(usRoot, '02-requirement/decision-log.yaml'), { decisions: [], deferred: [] })
 write(join(usRoot, '03-impact/impact-package.yaml'), art30)
-write(join(usRoot, '03-impact/evidence-manifest.yaml'), { evidence: [] })
 write(join(usRoot, '04-design/technical-design-package.yaml'), art40)
-write(join(usRoot, '04-design/adrs/ADR-002.yaml'), adr)
-write(join(usRoot, '04-design/expected-file-changes.yaml'), { files: [] })
 write(join(usRoot, '05-review/review-report.yaml'), art50)
-write(join(usRoot, '05-review/revision-instructions.yaml'), { instructions: [] })
 
-const md = (srcDoc, body) =>
-  `---\nartifact:\n  id: ${srcDoc.artifact.id}\n  bundle_id: ${srcDoc.artifact.bundle_id}\n  version: ${srcDoc.artifact.version}\n  source_hash: ${srcDoc.artifact.content_hash}\n  render_revision: 1\n---\n\n${body}\n`
-write(join(usRoot, '01-source/backend-scope.md'), md(art10, '# 后端范围\n\nBLK-001 / BLK-003'))
-write(join(usRoot, '02-requirement/requirement-clarification.md'), md(art20, '# 需求澄清'))
-write(join(usRoot, '03-impact/impact-analysis.md'), md(art30, '# 影响分析'))
-write(join(usRoot, '04-design/technical-design.md'), md(art40, '# 技术设计\n\n## 8.3 DESIGN-002'))
-write(join(usRoot, '05-review/review-report.md'), md(art50, '# 评审报告'))
+// 人读视图**不落盘**：它们是按需渲染的，缺了不算缺陷（见 --render 用例）
 
 // ── 断言 ────────────────────────────────────────────────────────────────────
 
@@ -346,7 +346,8 @@ test('A4 通过（除 C17 外；IMPACT-009 为 potential 无设计，需 A4 先�
   assert.ok(!failed.includes('C06'), 'C06 应通过')
   assert.ok(!failed.includes('C07'), 'C07 应通过')
   assert.ok(!failed.includes('C11'), 'C11 应通过')
-  assert.ok(!failed.includes('C18'), `C18 应通过：${JSON.stringify(r.json.checks.find((c) => c.id === 'C18')?.failures)}`)
+  assert.ok(!failed.includes('C18'), 'C18 已退役，不应出现在结果里')
+  assert.equal(r.json.checks.find((c) => c.id === 'C18'), undefined, 'C18 不得被执行')
   assert.ok(!failed.includes('C19'), 'C19 应通过（SPEC-003 ACTIVE 且模块交集非空）')
   assert.ok(!failed.includes('C20'), 'C20 应通过')
   assert.ok(failed.includes('C17'), 'C17 应因 IMPACT-009 Missing 无 note 而 FAIL')
@@ -395,33 +396,52 @@ test('--write-coverage 写入 ART-43 并保留 A4 的 note', () => {
   assert.equal(verify.json.checks.find((c) => c.id === 'C17').passed, true)
 })
 
-test('手改 Markdown 正文 → C18 FAIL（C18 在 A4 落盘后跑，覆盖全部五对）', () => {
+test('人读视图不参与判定：写坏它不改变任何检查结论', () => {
   const p = join(usRoot, '03-impact/impact-analysis.md')
-  const original = readFileSync(p, 'utf8')
-  writeFileSync(p, original.replace('render_revision: 1', 'render_revision: 2').replace('# 影响分析', '# 影响分析\n\n手工加的一行'), 'utf8')
-  const r = runVerify(['--us', US, '--root', ROOT, '--stage', 'A4', '--applicable', 'S05,D01'])
-  const c18 = r.json.checks.find((c) => c.id === 'C18')
-  // render_revision 变化本身合法（C18 不看它）；source_hash 未变所以这里仍应通过 —— 证明 C18 只比三字段
-  assert.equal(c18.passed, true, 'render_revision 不参与 C18')
-  // 真正的手改是让 source_hash 失配
-  writeFileSync(p, original.replace(/source_hash: sha256:[0-9a-f]+/, 'source_hash: sha256:0000'), 'utf8')
-  const r2 = runVerify(['--us', US, '--root', ROOT, '--stage', 'A4', '--applicable', 'S05,D01'])
-  const c18b = r2.json.checks.find((c) => c.id === 'C18')
-  assert.equal(c18b.passed, false)
-  assert.ok(c18b.failures.some((f) => f.includes('source_hash')))
-  writeFileSync(p, original, 'utf8')
+  // 视图可以根本不存在（精简后不再落盘），先造一个再写坏
+  write(p, '# 影响分析\n\n手工乱写的内容，与事实源完全不符\n')
+  const withView = runVerify(['--us', US, '--root', ROOT, '--stage', 'A4', '--applicable', 'S05,D01'])
+  const rm = runVerify(['--us', US, '--root', ROOT, '--stage', 'A4', '--applicable', 'S05,D01'])
+  const ids = withView.json.checks.map((c) => c.id).sort()
+  assert.deepEqual(ids, rm.json.checks.map((c) => c.id).sort(), '视图存在与否不得改变执行的检查项')
+  for (const c of withView.json.checks) {
+    const same = rm.json.checks.find((x) => x.id === c.id)
+    assert.equal(c.passed, same.passed, `${c.id} 的结论不得因视图内容而变`)
+  }
+  rmSync(p, { force: true })
 })
 
-test('事实源被手改但未重算 content_hash → C18 FAIL', () => {
+test('事实源被手改但未重算 content_hash → SRC-HASH FAIL', () => {
   const p = join(usRoot, '03-impact/impact-package.yaml')
   const original = readFileSync(p, 'utf8')
   const tampered = original.replace('reason: 现有实现不校验余额', 'reason: 手工改了理由')
   assert.notEqual(tampered, original, '篡改必须真的改到内容，否则这条测试是空的')
   writeFileSync(p, tampered, 'utf8')
   const r = runVerify(['--us', US, '--root', ROOT, '--stage', 'A4', '--applicable', 'S05,D01'])
-  const c18 = r.json.checks.find((c) => c.id === 'C18')
-  assert.equal(c18.passed, false, 'content_hash 与实际内容不符必须 FAIL')
+  const hit = r.json.checks.find((c) => c.id === 'SRC-HASH')
+  assert.ok(hit, 'SRC-HASH 自检项必须执行')
+  assert.equal(hit.passed, false, 'content_hash 与实际内容不符必须 FAIL')
+  assert.ok(hit.failures.some((f) => f.includes('content_hash')))
   writeFileSync(p, original, 'utf8')
+})
+
+test('--render 由事实源现取现生成，不写盘', () => {
+  const r = runVerifyText(['--us', US, '--root', ROOT, '--render', 'ART-31'])
+  assert.equal(r.code, 0)
+  assert.ok(r.stdout.includes('# 影响分析'), '应渲染出标题')
+  assert.ok(r.stdout.includes('content_hash:'), '应带溯源哈希供人核对')
+  assert.ok(!r.stdout.includes('render_revision'), '视图不再有渲染版本号')
+  assert.ok(!existsSync(join(usRoot, '03-impact/impact-analysis.md')), '--render 不写盘')
+})
+
+test('--render-all 落盘后视图仍可被 --render 覆盖，且不影响判定', () => {
+  const r = runVerifyText(['--us', US, '--root', ROOT, '--render-all'])
+  assert.equal(r.code, 0)
+  assert.ok(existsSync(join(usRoot, '03-impact/impact-analysis.md')))
+  const before = readFileSync(join(usRoot, '03-impact/impact-analysis.md'), 'utf8')
+  const again = runVerifyText(['--us', US, '--root', ROOT, '--render-all'])
+  assert.equal(again.code, 0)
+  assert.equal(readFileSync(join(usRoot, '03-impact/impact-analysis.md'), 'utf8'), before, '同样的事实源必须渲染出同样内容')
 })
 
 test('--manifest 输出状态摘要', () => {

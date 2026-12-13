@@ -1,4 +1,7 @@
-# ART-20 / ART-21 / ART-22 模板（A2 需求澄清）
+# ART-20 模板（A2 需求澄清与结构化）
+
+> ART-20 是 A2 唯一的事实源：规则、AC、决策记录、待定项都在这一个文件里。
+> ART-21（需求澄清视图）由 `--render ART-21` 生成，不手工写。
 
 ## ART-20 · `02-requirement/requirement-package.yaml`
 
@@ -98,17 +101,9 @@ artifact:
 ## 7. 术语校验
 ```
 
-## ART-22 · `02-requirement/decision-log.yaml`
+## ART-20 的 `decisions[]` 与 `deferred[]`（原 ART-22 决策记录，已并入）
 
 ```yaml
-artifact:
-  id: ART-22
-  bundle_id: A2-001
-  type: decision-log
-  version: 1
-  baseline_id: BASE-001
-  content_hash: sha256:...
-
 decisions:
   - id: DEC-001
     question: "退款失败是否回滚库存？"

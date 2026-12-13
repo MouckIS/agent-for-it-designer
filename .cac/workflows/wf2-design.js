@@ -1,15 +1,15 @@
 export const meta = {
   name: 'awf-wf2',
-  description: 'AWF WF2 · 影响分析、技术设计与评审：A3 影响分析（可按模块/专题并行分片）→ G2 停点 → A4 技术设计（数据与契约专项可并行）→ A5 独立评审 → G2/G3/条件/返工停点。返工按 ART-52 定向重派，需求问题返回 RETURN_TO_WF1 交接包。',
+  description: 'AWF WF2 · 影响分析、技术设计与评审：A3 影响分析（可按模块/专题并行分片）→ G2 停点 → A4 技术设计（数据与契约专项可并行）→ A5 独立评审 → G2/G3/条件/返工停点。返工按 ART-50.revision_instructions[] 定向重派，需求问题返回 RETURN_TO_WF1 交接包。',
   whenToUse: '已有冻结的 A1/A2 需求基线与 G1 结论，需要推进影响分析、技术设计与独立评审时。用法：Workflow({name:"awf-wf2", args:{usId:"US-2026-001", runMode:"final", g1:{status:"APPROVED",approver:"张工"}, worktree:"/abs/wt", maxActions:8}})。',
   phases: [
     { title: '交接校验', detail: '确认需求基线冻结版本与 G1 结论；draft 记未评审标记' },
     { title: 'A3 D1 业务影响', detail: '屏障：规则→入口映射必须先完成，D2/D3/D4 不得从代码反推入口' },
     { title: 'A3 D2/D3/D4 并行', detail: '代码 / 数据与接口 / 非功能三维度并行，各自做静态复核；横向六类归属唯一' },
-    { title: 'A3 整合', detail: '归并四份分片、去重、分配正式触点 ID、重算风险、交叉校验、写 ART-30/31/32' },
+    { title: 'A3 整合', detail: '归并四份分片、去重、分配正式触点 ID、重算风险、交叉校验、写 ART-30' },
     { title: 'A3 机械校验', detail: 'C03 + 证据模型 + 检索留痕 + 冲突登记' },
     { title: 'A4 技术设计', detail: '设计、ADR、数据/契约专项、迁移兼容回滚；不自行计算 ART-43' },
-    { title: 'A4 机械校验', detail: 'C05/C06/C07/C11/C15/C17/C18/C19/C20 + 覆盖矩阵机械生成' },
+    { title: 'A4 机械校验', detail: 'C05/C06/C07/C11/C15/C17/C19/C20 + 覆盖矩阵机械生成' },
     { title: 'A5 独立评审', detail: '独立检索 ≥10 次、八层评审、结论与修订指令' },
     { title: 'A5 机械校验', detail: 'C08/C09/C12/C15 + 独立性下限' },
     { title: '停点', detail: 'WAITING_G2 / WAITING_G3 / CONDITIONAL_RESOLUTION / DESIGN_REVISION / RETURN_TO_WF1 / BLOCKED' },
@@ -21,7 +21,7 @@ export const meta = {
 //
 // 与 WF1 相同的平台约束（无文件系统、不能阻塞等人、子代理不能再派发、可能返回 null、
 // 有动作上限、全局状态单一写入口）。WF2 额外承担：
-//   - 返工闭环：A5 FAIL 按 ART-52 定向回 A3 或 A4，轮次超限 BLOCKED + DISPUTE.md
+//   - 返工闭环：A5 FAIL 按 ART-50.revision_instructions[] 定向回 A3 或 A4，轮次超限 BLOCKED + DISPUTE.md
 //   - 跨 Workflow 需求返工：只输出 RETURN_TO_WF1 交接包，由 A0 显式交接，
 //     绝不在 WF2 内嵌套 WF1，也绝不让 A5 直接调用 A1/A2
 //   - BLOCKER 必须能进 G2：不得因「有 BLOCKER」拦住门禁（处置权就在 G2）
@@ -311,7 +311,7 @@ const A3_DIMENSION_DISPATCH = [
   },
 ]
 
-/** 整合者是唯一写 ART-30/31/32 的角色。 */
+/** 整合者是唯一写 ART-30 的角色（影响分析视图 ART-31 由 --render 生成）。 */
 const A3_INTEGRATOR_SCOPE = [
   '03-impact/impact-package.yaml',
   '03-impact/impact-analysis.md',
@@ -341,7 +341,7 @@ function a3DimensionTail(spec) {
 
 /** 派发一个维度实例；返回 STAGE_SCHEMA 或 null。 */
 async function runA3Dimension(spec, { revision, mode, d1Shard = null }) {
-  const inputs = ['02-requirement/requirement-package.yaml（ART-20，冻结版本）', '02-requirement/decision-log.yaml（ART-22）']
+  const inputs = ['02-requirement/requirement-package.yaml（ART-20，冻结版本，含 decisions[] 与 deferred[]）']
   if (d1Shard) inputs.push(`${d1Shard}（D1 的入口清单，本波次的屏障输入）`)
   return agent(
     assemblePrompt({
@@ -380,7 +380,7 @@ async function runA3DimensionWithRetry(spec, ctx) {
   return retry ?? null
 }
 
-/** A3 单实例模式（仅 T0）：一个主体走完七步，直接写 ART-30/31/32。 */
+/** A3 单实例模式（仅 T0）：一个主体走完七步，直接写 ART-30。 */
 async function dispatchA3Single({ revision, mode }) {
   const result = await agent(
     assemblePrompt({
@@ -388,7 +388,7 @@ async function dispatchA3Single({ revision, mode }) {
       taskId: 'wf2-a3-single',
       instance: '单实例（T0）',
       writeScope: A3_INTEGRATOR_SCOPE,
-      inputs: ['02-requirement/requirement-package.yaml（ART-20，冻结版本）', '02-requirement/decision-log.yaml（ART-22）'],
+      inputs: ['02-requirement/requirement-package.yaml（ART-20，冻结版本，含 decisions[]）'],
       skills: ['cac-evidence-retrieval', 'cac-legacy-saas', 'cac-runtime-evidence', 'cac-doc-writing'],
       checks: ['C03'],
       budget: A3_RETRIEVAL_BUDGET ? `检索预算 ≤${A3_RETRIEVAL_BUDGET} 次（T0 减半）` : '检索预算按技能默认值',
@@ -396,7 +396,7 @@ async function dispatchA3Single({ revision, mode }) {
       extra: [
         '',
         '## 单实例模式（仅 T0）',
-        '你一个主体走完七步，并直接产出 ART-30/31/32（不写分片）。',
+        '你一个主体走完七步，并直接产出 ART-30（不写分片；ART-31 视图由 --render 生成）。',
         '- `retrieval.analysis_mode` 必须写 `single`，并写 `single_mode_reason` 说明为什么本次不拆四维度',
         '- 每个触点必须写 `horizontal_kinds`（不属任何横向类别写 `[]`）；单实例模式**不写** `dimensions`',
         '- `retrieval.stats.horizontal` 必须等于从触点 `horizontal_kinds` 重算的计数，不得另行汇总',
@@ -482,8 +482,7 @@ async function dispatchA3({ revision, mode }) {
       instance: '整合者',
       writeScope: A3_INTEGRATOR_SCOPE,
       inputs: [
-        '02-requirement/requirement-package.yaml（ART-20，冻结版本）',
-        '02-requirement/decision-log.yaml（ART-22）',
+        '02-requirement/requirement-package.yaml（ART-20，冻结版本，含 decisions[]）',
         ...A3_DIMENSION_DISPATCH.map((d) => `${d.shard}（${d.id} ${d.name}）`),
       ],
       skills: ['cac-evidence-retrieval', 'cac-legacy-saas', 'cac-doc-writing'],
@@ -533,9 +532,9 @@ async function dispatchA4({ revision, specialities }) {
           taskId: t.taskId,
           instance: `${t.kind} 专项`,
           writeScope: t.scope,
-          inputs: ['02-requirement/*（ART-20/21/22）', '03-impact/*（ART-30/31/32，已通过校验且 G2 已处置）'],
+          inputs: ['02-requirement/requirement-package.yaml（ART-20）', '03-impact/impact-package.yaml（ART-30，已通过校验且 G2 已处置）'],
           skills: t.kind === 'data' ? ['cac-data-schema', 'cac-legacy-saas'] : ['cac-api-mq', 'cac-legacy-saas'],
-          checks: ['C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C18', 'C19', 'C20'],
+          checks: ['C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C19', 'C20'],
           revision,
           extra: `\n## 专项范围\n你只做 ${t.kind} 专项，写入 ${US_ROOT}/${t.scope[0]}。**不写 technical-design-package.yaml**，不自行计算 ART-43。`,
         }) +
@@ -588,7 +587,7 @@ async function dispatchA4({ revision, specialities }) {
       ],
       inputs: ['02-requirement/*', '03-impact/*', `04-design/shards/*.yaml（${specs.join(' / ')} 专项）`],
       skills: ['cac-doc-writing', 'cac-legacy-saas'],
-      checks: ['C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C18', 'C19', 'C20'],
+      checks: ['C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C19', 'C20'],
       revision,
       extra: [
         '',
@@ -637,7 +636,7 @@ async function dispatchA5({ revision }) {
         '',
         '## 结论与修订',
         '- 结论只能是 PASS / CONDITIONAL_PASS / FAIL',
-        '- FAIL 必须写 revision-instructions.yaml：target_agent（A1–A4）、round、issues[]、invalidated_artifacts[]、preserved_artifacts[]',
+        '- FAIL 必须写 ART-50.revision_instructions[]：target_agent（A1–A4）、round、issues[]、invalidated_artifacts[]、preserved_artifacts[]',
         '- CONDITIONAL_PASS 的条件写 conditions[]（status=open），**由人确认关闭后 A5 复审**；你不自行关闭',
         '- 你不改 A4 的设计来「帮助通过」，也不决定是否豁免（那是人的事）',
       ].join('\n'),
@@ -886,7 +885,7 @@ if (a5.conclusion === 'FAIL') {
       reason: `A5 判定需改需求：${openBlocking.filter((i) => i.return_to === 'A1' || i.return_to === 'A2').map((i) => i.id).join(', ')}`,
       return_to: returnTo.includes('A1') ? 'A1' : 'A2',
       revision_refs: (a5.issues ?? []).map((i) => i.id),
-      invalidated_artifacts: ['ART-20', 'ART-21', 'ART-22', 'ART-30', 'ART-31', 'ART-32', 'ART-40', 'ART-41', 'ART-42', 'ART-43', 'ART-44'],
+      invalidated_artifacts: ['ART-20', 'ART-30', 'ART-40', 'ART-43', 'ART-50'],
       required_human_decisions: a5.needHuman ?? [],
     }
     return {

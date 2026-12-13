@@ -1,30 +1,47 @@
-# 产物协议（ART-00 … ART-52）
+# 产物协议（9 个版本化事实源 + 5 份人读视图）
 
-> 唯一事实源：`.cac/lib/constants.mjs` 的 `ARTIFACTS`。本文解释**怎么写**，不改那里登记的路径。
+> 唯一事实源：`.cac/lib/constants.mjs` 的 `ARTIFACTS`（版本化）与 `RENDERS`（视图）。
+> 本文解释**怎么写**，不改那里登记的路径。
 
 ## 1. 产物总表
+
+### 1.1 版本化事实源（机器判定只读它们）
 
 | ID | 名称 | 产生 | 消费 | 格式 | 目录 |
 | --- | --- | --- | --- | --- | --- |
 | ART-00 | 工作流清单 | A0 | 全体 | YAML | `00-workflow/` |
 | ART-01 | 分析基线 | 人工提供，A0 登记 | A1–A5 | YAML | `00-workflow/` |
 | ART-04 | 批次清单 | 人/A0 | A1–A5 | YAML | `00-workflow/` |
-| ART-10 | 需求快照包 | A1 | A2 | YAML | `01-source/` |
-| ART-11 | 后端范围 | A1 | A2 / G1 | MD | `01-source/` |
-| ART-20 | 结构化需求 | A2 | A3 / G1 | YAML | `02-requirement/` |
-| ART-21 | 需求澄清 | A2 | G1 | MD | `02-requirement/` |
-| ART-22 | 决策记录 | A2 | A3 / G1 | YAML | `02-requirement/` |
-| ART-30 | 影响包 | A3 | A4 / G2 | YAML | `03-impact/` |
-| ART-31 | 影响分析 | A3 | G2 | MD | `03-impact/` |
-| ART-32 | 证据清单 | A3 | A4 / A5 / G2 | YAML | `03-impact/` |
-| ART-40 | 设计包 | A4 | A5 / G3 | YAML | `04-design/` |
-| ART-41 | 技术设计 | A4 | G3 | MD | `04-design/` |
-| ART-42 | ADR 集 | A4 | A5 / G3 | YAML（每 ADR 一个文件） | `04-design/adrs/` |
-| ART-43 | 覆盖矩阵 | **适配器机械生成**；A4 提供说明，A5 独立复核 | A5 / G3 | YAML | `04-design/` |
-| ART-44 | 预期文件清单 | A4 | A5 / G3 | YAML | `04-design/` |
-| ART-50 | 评审报告 | A5 | G3 | YAML | `05-review/` |
-| ART-51 | 评审报告（人读） | A5 | G3 | MD | `05-review/` |
-| ART-52 | 修订指令 | A5 | 回流阶段 | YAML | `05-review/` |
+| ART-10 | 需求快照包（含后端范围） | A1 | A2 / G1 | YAML | `01-source/` |
+| ART-20 | 结构化需求包（含规则、AC、决策、待定项） | A2 | A3 / G1 | YAML | `02-requirement/` |
+| ART-30 | 影响包（含触点、证据、缺口、冲突） | A3 | A4 / G2 | YAML | `03-impact/` |
+| ART-40 | 设计包（含设计、ADR、文件清单、迁移回滚） | A4 | A5 / G3 | YAML | `04-design/` |
+| ART-43 | 覆盖矩阵 | **适配器机械生成**；A4 只提供 note | A5 / G3 | YAML | `04-design/` |
+| ART-50 | 评审报告（含修订指令） | A5 | G3 / 回流 | YAML | `05-review/` |
+
+**为什么是 9 个**：一个阶段一个事实源。正文、ADR、证据、文件清单、决策记录、修订指令
+都写进本阶段那一个 YAML —— 它们共享同一个写者、同一份版本、同一次读盘。
+拆成多文件只会增加读写次数与版本对账，不增加任何机器可判定性。
+
+### 1.2 人读视图（按需渲染，不版本化）
+
+| ID | 名称 | 来源 | 何时生成 |
+| --- | --- | --- | --- |
+| ART-11 | 后端范围（视图） | ART-10 | `--render ART-11` 或门禁前 `--render-all` |
+| ART-21 | 需求澄清（视图） | ART-20 | 同上 |
+| ART-31 | 影响分析（视图） | ART-30 | 同上 |
+| ART-41 | 技术设计（视图） | ART-40 | 同上 |
+| ART-51 | 评审报告（视图） | ART-50 | 同上 |
+
+视图**不是产物**，只是事实源的一次投影：
+
+- 不带 `artifact` 头、不带 `source_hash` / `render_revision`
+- 不参与任何 C 规则；写坏它不会让检查变红，删掉它也不会
+- 每次渲染都从当前事实源重算，所以永远不需要「连锁重渲染」
+- 目录里可有可无；缺了不算缺陷，写了也一定不比事实源新
+
+**编号纪律**：ART-11/21/22/31/32/41/42/44/51/52 这些编号已发布过，不得复用、不得改义。
+它们现在是「视图」或「已并入上游」，编号本身继续保留其历史含义。
 
 ## 2. 目录结构
 
@@ -35,28 +52,25 @@ docs/awf/US-2026-001/
 │   ├── analysis-baseline.yaml          # ART-01
 │   └── portfolio.yaml                  # ART-04（批次模式）
 ├── 01-source/
-│   ├── source-package.yaml             # ART-10
-│   ├── backend-scope.md                # ART-11
+│   ├── source-package.yaml             # ART-10（事实源，含后端范围）
+│   ├── backend-scope.md                # ART-11（视图，可缺）
 │   ├── raw.md                          # 只读快照
 │   └── assets/                         # 只读附件
 ├── 02-requirement/
-│   ├── requirement-package.yaml        # ART-20
-│   ├── requirement-clarification.md    # ART-21
-│   └── decision-log.yaml               # ART-22
+│   ├── requirement-package.yaml        # ART-20（事实源，含决策记录）
+│   └── requirement-clarification.md    # ART-21（视图，可缺）
 ├── 03-impact/
-│   ├── impact-package.yaml             # ART-30
-│   ├── impact-analysis.md              # ART-31
-│   └── evidence-manifest.yaml          # ART-32
+│   ├── impact-package.yaml             # ART-30（事实源，含证据清单）
+│   ├── impact-analysis.md              # ART-31（视图，可缺）
+│   └── shards/                         # A3 四维度分片（D1/D2/D3/D4）
 ├── 04-design/
-│   ├── technical-design-package.yaml   # ART-40
-│   ├── technical-design.md             # ART-41
-│   ├── adrs/                           # ART-42（每 ADR 一个 .yaml）
-│   ├── design-coverage.yaml            # ART-43
-│   └── expected-file-changes.yaml      # ART-44
+│   ├── technical-design-package.yaml   # ART-40（事实源，含 ADR 与文件清单）
+│   ├── technical-design.md             # ART-41（视图，可缺）
+│   ├── design-coverage.yaml            # ART-43（适配器生成）
+│   └── shards/                         # A4 数据/契约专项中间件
 └── 05-review/
-    ├── review-report.yaml              # ART-50
-    ├── review-report.md                # ART-51
-    ├── revision-instructions.yaml      # ART-52
+    ├── review-report.yaml              # ART-50（事实源，含修订指令）
+    ├── review-report.md                # ART-51（视图，可缺）
     └── DISPUTE.md                      # 争议报告（仅 BLOCKED 时）
 ```
 
@@ -67,9 +81,9 @@ docs/awf/US-2026-001/
 | 项 | 规定 |
 | --- | --- |
 | 事实源 | YAML。**所有机器判定读 YAML**。 |
-| 渲染件 | Markdown。由阶段子代理按模板渲染，人可以读，**不作为判定依据**。 |
-| 一致性 | C18：`version` 相等、`source_hash == content_hash`、`artifact.id` 相等 |
-| 渲染时机 | 每次 YAML 版本变更后立即重渲染 |
+| 人读视图 | Markdown。由 `verify.mjs --render` 从事实源现取现生成，**不作为判定依据**。 |
+| 一致性 | 不再有「双产物一致性」规则（C18 已退役）：视图不版本化，没有可对账的字段 |
+| 渲染时机 | 按需。要看的时候渲染，不需要在每次改 YAML 后连锁重渲染 |
 | 人工修改 | 写 `human_edits[]`，记 `{file, type, at, field_summary, recheck_gate}` |
 
 ### 3.1 事实源公共头
@@ -84,39 +98,29 @@ artifact:
   content_hash: sha256:9f2a...   # 本文件去掉 content_hash 字段后的规范化哈希
 ```
 
-**`content_hash` 覆盖整个文件**（公共头 + 全部正文），不是只有公共头——否则手工改正文不会被 C18 抓到。
+**`content_hash` 覆盖整个文件**（公共头 + 全部正文），不是只有公共头——否则手工改正文不会被抓到。
 
 规范化定义：键按字典序排序、缩进 2 空格、行尾 LF、无注释。同一份语义内容必然得到同一个哈希。
 
-### 3.2 渲染件公共头
+**谁来判**：`SRC-HASH` 自检项（A2–A5 每阶段跑）复算哈希并与声明值比对。
+原先这件事由 C18 顺带做，C18 退役后单独留一个自检项接住，不让这条防线消失。
 
-```yaml
----
-artifact:
-  id: ART-40
-  bundle_id: A4-001
-  type: design-package
-  version: 2                    # 必须与事实源相同
-  source_hash: sha256:9f2a...   # 等于事实源的 content_hash
-  render_revision: 3            # 渲染次序，仅文字性重渲染时递增
-  rendered_from: docs/awf/US-2026-001/04-design/technical-design-package.yaml
----
+### 3.2 视图没有公共头
+
+人读视图顶部只有三行 HTML 注释（视图 ID、来源路径、内容哈希），**不是** `artifact` 头：
+
+```markdown
+<!-- 人读视图 ART-41 · 由 ART-40 渲染 · 不是版本化产物，不参与判定 -->
+<!-- source: 04-design/technical-design-package.yaml -->
+<!-- content_hash: sha256:9f2a... -->
 ```
 
-### 3.3 C18 的判定（可执行）
+那行哈希只是给人核对「我看到的是不是最新的」，**不参与任何判定**：改它不会让检查变红。
 
-```text
-C18 = (render.version == source.version)
-   && (render.source_hash == source.content_hash)
-   && (render.artifact.id == source.artifact.id)
-```
+### 3.3 三条渲染纪律
 
-三项都是**具名字段比较**，不涉及两个文件的字节哈希。`render_revision` 不参与 C18。
-
-### 3.4 三条渲染纪律
-
-1. Markdown **只能**由 YAML 渲染，不得手工编辑正文（手工改会被 C18 的 `source_hash` 失配抓到）。
-2. 改 YAML 必须重渲染并把 `version` 递增；只重渲染不改内容时 `render_revision` 递增、`version` 不变。
+1. 视图由 `node .cac/lib/verify.mjs --us <US> --render <ART-ID>` 生成，禁止手工编辑正文（改了下次渲染就没了）。
+2. 改内容只能改事实源；改完把事实源的 `version` 递增。
 3. `01-source/raw.md` 与 `01-source/assets/` **只读**，任何修正都必须重新获取并生成新版本。
 
 ## 4. bundle 与版本
@@ -125,12 +129,12 @@ C18 = (render.version == source.version)
 
 ### 六条版本纪律
 
-1. bundle 内**所有文件版本相同**。`ART-20/21/22` 同属 `A2-001`，全部 v2。
+1. bundle 内**所有文件版本相同**——精简后每个 bundle 只有一个文件，这条自动成立。
 2. 新版本 = 旧版本 + 1，**不跳号**。
 3. 追加新版本前，旧版本必须留在 git 里可查（`sha256` 由 git 历史保证，不覆盖历史）。
 4. 被替代的旧版本：`status: SUPERSEDED`（已被新版本替代）或 `status: STALE`（上游变了，本阶段要重算）。**两者不同**：`SUPERSEDED` 是「这版已经不用了」，`STALE` 是「这版要重做但还没做」。
 5. `final` 是终态，不可原地修改；要改必须新版本，旧版本保持 `final` 与 `frozen_at`。
-6. `render_revision` 只用于渲染件重排（如修订错别字），**不改变 `version`**，不触发下游失效。
+6. 视图没有版本号，因此不需要「渲染版本」这一层；重渲染永远不触发下游失效。
 
 ### 编号纪律
 

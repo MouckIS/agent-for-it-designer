@@ -1,0 +1,14 @@
+本目录内容译自 trailofbits/skills（CC BY-SA 4.0），整体按 CC BY-SA 4.0 发布，
+法律文本见 ../licenses/CC-BY-SA-4.0.txt。
+
+Attribution — Trail of Bits, https://www.trailofbits.com/
+
+Upstream: https://github.com/trailofbits/skills @ c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5
+
+本目录下的全部译稿（differential-review/、spec-to-code-compliance/）及其演绎作品
+必须沿用 CC BY-SA 4.0 发布；本目录不受本仓库根 Apache-2.0 许可证约束。
+不得把本目录译文复制到本仓库其它 Apache-2.0 目录。
+
+This directory is licensed under CC BY-SA 4.0, not Apache-2.0. The Chinese
+translations herein are derivative works of trailofbits/skills and are shared
+alike under the same license. Attribution: Trail of Bits, https://www.trailofbits.com/

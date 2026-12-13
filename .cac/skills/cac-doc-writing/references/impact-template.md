@@ -1,4 +1,7 @@
-# ART-30 / ART-31 / ART-32 模板（A3 影响分析）
+# ART-30 模板（A3 影响分析）
+
+> ART-30 是 A3 唯一的事实源：触点、证据、缺口、冲突都在这一个文件里。
+> ART-31（影响分析视图）由 `--render ART-31` 生成，不手工写。
 
 ## ART-30 · `03-impact/impact-package.yaml`
 
@@ -168,17 +171,11 @@ artifact:
 ## 10. 证据缺口
 ```
 
-## ART-32 · `03-impact/evidence-manifest.yaml`
+## ART-30 的证据留痕（原 ART-32 证据清单，已并入 `impacts[].evidence[]`）
+
+证据挂在触点上，不再单独成文件：一个触点的证据和它的风险等级必须能被同一份读盘判出来。
 
 ```yaml
-artifact:
-  id: ART-32
-  bundle_id: A3-001
-  type: evidence-manifest
-  version: 1
-  baseline_id: BASE-001
-  content_hash: sha256:...
-
 evidence:
   - id: EVIDENCE-001
     impact_id: IMPACT-007

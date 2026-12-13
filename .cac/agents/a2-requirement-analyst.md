@@ -131,7 +131,7 @@ A0 记录的人工答复由你转成规则、AC 或 DEC：
 | --- | --- |
 | ART-20 | `02-requirement/requirement-package.yaml` |
 | ART-21 | `02-requirement/requirement-clarification.md` |
-| ART-22 | `02-requirement/decision-log.yaml` |
+
 
 bundle：`A2-001`，版本 +1 且旧版本标 `SUPERSEDED`。
 

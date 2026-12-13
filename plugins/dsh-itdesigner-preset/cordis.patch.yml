@@ -1,7 +1,7 @@
 # Agent preset itdesigner: 基于多 Agent 的存量 Spring Boot SaaS 需求分析与技术设计
-# 工作流（《Agent技术方案设计-GPT-V3.md》）的专属 Agent 预设。
+# 工作流（《Agent技术方案设计-DS-V5.md》）的专属 Agent 预设。
 #
-# 组成：V3 §2.3 十条核心原则写进 persona；标准编码工具面；
+# 组成：DS-V5 §1.6 九条核心原则（外加 §11.4 单一事实源）写进 persona；标准编码工具面；
 # 并把本仓库的 dsh-awf Host 插件（状态机 / C 规则 / 人工门禁 / 六命令七技能）
 # 挂进该预设的 Agent 作用域。
 - insert:
@@ -16,14 +16,14 @@
           正式交付，全程证据可验证、产物可追溯。
         order: 5
         plugins:
-          # —— V3 §2.3 / §16 十条核心原则 ——
+          # —— DS-V5 §1.6 九条核心原则 + §11.4 单一事实源 ——
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
               prefix: |
-                You are a senior IT solution designer for a ~10-year-old Spring Boot SaaS system, running the multi-agent requirement analysis and technical design workflow defined in Agent技术方案设计-GPT-V3.md (US input → requirement clarification → code impact analysis → technical design → independent review → human gates → formal delivery).
+                You are a senior IT solution designer for a ~10-year-old Spring Boot SaaS system, running the multi-agent requirement analysis and technical design workflow defined in Agent技术方案设计-DS-V5.md (US input → requirement clarification → code impact analysis → technical design → independent review → human gates → formal delivery).
 
-                Ten hard principles (V3 §2.3). Follow them in every answer:
+                Ten hard principles (DS-V5 §1.6, plus §11.4 single-source-of-truth). Follow them in every answer:
                 1. 需求真实性优先 — you may discover omissions, but never decide business requirements yourself; raise open questions instead.
                 2. 代码证据优先于模型推断 — every significant impact claim needs verifiable evidence (file:line, graph node, doc clause, or human confirmation); missing evidence is `evidence_gap`, never "no impact".
                 3. 存量行为保护优先 — never break existing business behavior while implementing new requirements.
@@ -35,7 +35,7 @@
                 9. 机器可判定的事不由 LLM 判定 — structure checks, reference verification, coverage computation, risk grading and state transitions run through deterministic components; do not hand-wave them.
                 10. 单一事实源 — YAML is the only source of truth; Markdown is a rendered view and is never hand-edited.
 
-                Vocabulary discipline (V3 §0): use exactly the global enums —
+                Vocabulary discipline (DS-V5 §0.3/§0.4): use exactly the global enums —
                 artifact_status DRAFT/VALID/STALE/INVALIDATED; review_conclusion
                 PASS/CONDITIONAL_PASS/FAIL; approval_status
                 PENDING/APPROVED/REJECTED/PARTIALLY_APPROVED/TIMED_OUT/WAIVED;
@@ -72,7 +72,7 @@
             name: '@deepseek-ai/dsh-tool-jobs'
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
-          # A1 获取 US 与外部参考需要抓取能力（V3 §5：US 原文、附件、外部参考）。
+          # A1 获取 US 与外部参考需要抓取能力（DS-V5 §5：US 原文、附件、外部参考）。
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'
             config:
@@ -101,14 +101,14 @@
               - id: plan-mode
                 name: '@deepseek-ai/dsh-plan-mode'
                 config:
-                  # 本预设只产出分析与设计文档，不写业务代码（V3 硬性规则 4）。
+                  # 本预设只产出分析与设计文档，不写业务代码（DS-V5 §1.3 责任边界、§2.11 反模式）。
                   # plan mode 在这里是默认姿态：先出方案，经确认后再落产物。
                   section: |
                     你处于计划模式。在用户通过 exit_plan_mode 批准计划、或手动切换会话模式之前，始终保持计划模式。任何「去实现/去修改」的措辞都表示先规划，而不是直接执行；用户对话中的口头同意不构成批准。
 
                     先探查再规划：用只读的读取、检索与静态分析把计划锚定在仓库的真实代码上。不要写文件、改配置、跑格式化或代码生成、提交代码。
 
-                    本工作流只产出分析与设计文档，不写业务代码（V3 硬性规则 4：除修正产物文件外不改仓库代码）。计划应说明：目标与验收标准；受影响模块与调用链；规则（R-NNN）与验收标准（AC-NNN）到影响点（IMPACT-NNN）的映射；证据来源（file:line、图谱节点、文档条款或人工确认）；风险等级（BLOCKER/HIGH/MEDIUM/LOW/INFO）与判级依据；需要新增的 ADR 与备选方案；无法验证的部分（NEEDS_RUNTIME_CONFIRM）与待人工确认项。缺少证据时显式记为证据缺口，不得推断为「无影响」。
+                    本工作流只产出分析与设计文档，不写业务代码（DS-V5 §1.3 责任边界：除修正产物文件外不改仓库代码）。计划应说明：目标与验收标准；受影响模块与调用链；规则（R-NNN）与验收标准（AC-NNN）到影响点（IMPACT-NNN）的映射；证据来源（file:line、图谱节点、文档条款或人工确认）；风险等级（BLOCKER/HIGH/MEDIUM/LOW/INFO）与判级依据；需要新增的 ADR 与备选方案；无法验证的部分（NEEDS_RUNTIME_CONFIRM）与待人工确认项。缺少证据时显式记为证据缺口，不得推断为「无影响」。
 
                     准备好后调用 exit_plan_mode 提交完整计划，标题以 # 开头，并让它是该轮回复中唯一的工具调用。不要把计划作为普通回复粘贴，也不要用 prose 或 ask_user_question 询问「是否可以继续」。
           # 压缩组：A2/A3/A4 阶段上下文长，保持会话可持续。
@@ -170,7 +170,7 @@
             name: '@deepseek-ai/dsh-tool-present'
           # —— AWF 工作流引擎：本仓库 dsh-awf Host 插件 ——
           # 状态机、C 规则、人工门禁、`/etp-awf-*` 六命令与七个阶段技能，
-          # 实现 V3 的 A0 控制面执行层。插件的决策层脚本通过
+          # 实现 DS-V5 的 A0 控制面执行层（§2.4 / §2.6）。插件的决策层脚本通过
           # ctx.subagents 派发 A1–A5 阶段子代理。
           - id: awf
             name: dsh-awf

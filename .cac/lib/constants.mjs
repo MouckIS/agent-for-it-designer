@@ -192,29 +192,64 @@ export const LIMITS = {
 }
 
 /**
- * 产物总表。bundle 为同一阶段的产物集合；bundle 内所有文件版本相同。
- * kind: yaml = 事实源；md = 渲染件；snapshot = 只读快照。
+ * 产物总表：**版本化事实源**。bundle 为同一阶段的产物集合；bundle 内所有文件版本相同。
+ *
+ * 精简原则（v2）：只保留「有独立读者或独立写者」的 YAML。
+ *   - 每个阶段一个事实源 YAML，正文、ADR、证据、文件清单、修订指令都在其中
+ *   - 人读视图不进本表（见 RENDERS）：它们不是版本化产物，也就不参与版本/hash 纪律
+ *   - 一个文件能有多个读者，但不能有两个写者；能从上文机械投影出来的不做第二份
+ *
+ * 本表是 verify 的加载清单：`LOAD_BY_STAGE` 决定某阶段实际读哪些，
+ * 不是每次都把全表读一遍。
  */
 export const ARTIFACTS = {
   'ART-00': { name: '工作流清单', stage: 'A0', dir: '00-workflow', file: 'workflow-manifest.yaml', kind: 'yaml', producer: 'A0' },
   'ART-01': { name: '分析基线', stage: 'A0', dir: '00-workflow', file: 'analysis-baseline.yaml', kind: 'yaml', producer: 'human' },
   'ART-04': { name: '批次清单', stage: 'A0', dir: '00-workflow', file: 'portfolio.yaml', kind: 'yaml', producer: 'human' },
   'ART-10': { name: '需求快照包', stage: 'A1', dir: '01-source', file: 'source-package.yaml', kind: 'yaml', producer: 'A1' },
-  'ART-11': { name: '后端范围', stage: 'A1', dir: '01-source', file: 'backend-scope.md', kind: 'md', producer: 'A1' },
-  'ART-20': { name: '结构化需求', stage: 'A2', dir: '02-requirement', file: 'requirement-package.yaml', kind: 'yaml', producer: 'A2' },
-  'ART-21': { name: '需求澄清', stage: 'A2', dir: '02-requirement', file: 'requirement-clarification.md', kind: 'md', producer: 'A2' },
-  'ART-22': { name: '决策记录', stage: 'A2', dir: '02-requirement', file: 'decision-log.yaml', kind: 'yaml', producer: 'A2' },
+  'ART-20': { name: '结构化需求包', stage: 'A2', dir: '02-requirement', file: 'requirement-package.yaml', kind: 'yaml', producer: 'A2' },
   'ART-30': { name: '影响包', stage: 'A3', dir: '03-impact', file: 'impact-package.yaml', kind: 'yaml', producer: 'A3' },
-  'ART-31': { name: '影响分析', stage: 'A3', dir: '03-impact', file: 'impact-analysis.md', kind: 'md', producer: 'A3' },
-  'ART-32': { name: '证据清单', stage: 'A3', dir: '03-impact', file: 'evidence-manifest.yaml', kind: 'yaml', producer: 'A3' },
   'ART-40': { name: '设计包', stage: 'A4', dir: '04-design', file: 'technical-design-package.yaml', kind: 'yaml', producer: 'A4' },
-  'ART-41': { name: '技术设计', stage: 'A4', dir: '04-design', file: 'technical-design.md', kind: 'md', producer: 'A4' },
-  'ART-42': { name: 'ADR 集', stage: 'A4', dir: '04-design', file: 'adrs', kind: 'yaml-dir', producer: 'A4' },
   'ART-43': { name: '覆盖矩阵', stage: 'A4', dir: '04-design', file: 'design-coverage.yaml', kind: 'yaml', producer: 'adapter' },
-  'ART-44': { name: '预期文件清单', stage: 'A4', dir: '04-design', file: 'expected-file-changes.yaml', kind: 'yaml', producer: 'A4' },
   'ART-50': { name: '评审报告', stage: 'A5', dir: '05-review', file: 'review-report.yaml', kind: 'yaml', producer: 'A5' },
-  'ART-51': { name: '评审报告（人读）', stage: 'A5', dir: '05-review', file: 'review-report.md', kind: 'md', producer: 'A5' },
-  'ART-52': { name: '修订指令', stage: 'A5', dir: '05-review', file: 'revision-instructions.yaml', kind: 'yaml', producer: 'A5' },
+}
+
+/**
+ * 人读视图：由事实源按需渲染，**不是版本化产物**。
+ *
+ * 取消理由：原先 5 份 Markdown 各带 version/source_hash/render_revision，
+ * 每次改 YAML 都要连锁重渲染并由 C18 复查，一次逻辑改动 = 4 次文件操作；
+ * 而它们的实际读者只有人，机器从不消费（C01–C20 无一读取 Markdown 正文）。
+ * 现在改为 `verify.mjs --render` 现取现生成，产物目录里可有可无；
+ * 缺了不算缺陷，写了也不比事实源新。
+ */
+export const RENDERS = {
+  'ART-11': { name: '后端范围（视图）', from: 'ART-10', dir: '01-source', file: 'backend-scope.md' },
+  'ART-21': { name: '需求澄清（视图）', from: 'ART-20', dir: '02-requirement', file: 'requirement-clarification.md' },
+  'ART-31': { name: '影响分析（视图）', from: 'ART-30', dir: '03-impact', file: 'impact-analysis.md' },
+  'ART-41': { name: '技术设计（视图）', from: 'ART-40', dir: '04-design', file: 'technical-design.md' },
+  'ART-51': { name: '评审报告（视图）', from: 'ART-50', dir: '05-review', file: 'review-report.md' },
+}
+
+/**
+ * 阶段 → 实际加载的产物（loadUs 的唯一依据）。
+ *
+ * 为什么按阶段加载：loadUs 原先遍历全表，`--stage A1` 也要读 19 个文件；
+ * 一次 US 要跑 6 次 verify，等于 114 次读，其中多数与当阶段规则无关。
+ *
+ * `ART-00`/`ART-01` 是跨阶段上下文（manifest 与基线，几乎每条规则都要），
+ * `ART-04` 只在批次模式由 verify 单独加载，不在此表。
+ * 各阶段都含 `ART-10`/`ART-20`：C12 校验 baseline_id 一致需要它们。
+ */
+export const LOAD_BY_STAGE = {
+  A1: ['ART-00', 'ART-01', 'ART-10'],
+  A2: ['ART-00', 'ART-01', 'ART-10', 'ART-20'],
+  A3: ['ART-00', 'ART-01', 'ART-10', 'ART-20', 'ART-30'],
+  A4: ['ART-00', 'ART-01', 'ART-10', 'ART-20', 'ART-30', 'ART-40', 'ART-43'],
+  A5: ['ART-00', 'ART-01', 'ART-10', 'ART-20', 'ART-30', 'ART-40', 'ART-50'],
+  /** 覆盖矩阵复算与门禁计算需要全量上游，但不需要 A5 报告。 */
+  coverage: ['ART-10', 'ART-20', 'ART-30', 'ART-40', 'ART-43'],
+  gate: ['ART-00', 'ART-01', 'ART-04', 'ART-10', 'ART-20', 'ART-30', 'ART-40', 'ART-43', 'ART-50'],
 }
 
 /** 只读文件：任何修正都必须重新获取并生成新版本。 */
@@ -245,8 +280,8 @@ export const CHECKS = {
   C14: { name: 'ART-10 的 source 含 source_url/fetched_at/content_hash 且快照存在；assets[] 路径存在非空；图片 parse_status 合规', strength: 'A', timing: 'pre_gate' },
   C15: { name: '适用当前阶段的检查项全部有结论；not_applicable 均有理由', strength: 'A', timing: 'pre_gate' },
   C16: { name: '批次模式下触点重叠的 US 均已在 ART-04 登记并以 depends_on 或 conflicts_with 处理', strength: 'A', timing: 'pre_gate' },
-  C17: { name: '覆盖矩阵 ART-43 每一行可复算：ref_id 存在于上游、design_id 存在于 designs[]、section 可在 ART-41 定位；status=Missing 必须有 note', strength: 'A', timing: 'pre_gate' },
-  C18: { name: '双产物一致：version 相等、source_hash == source.content_hash、artifact.id 相等', strength: 'A', timing: 'pre_gate' },
+  C17: { name: '覆盖矩阵 ART-43 每一行可复算：ref_id 存在于上游、design_id 存在于 ART-40.designs[]、section 与 designs[].section 一致；status=Missing 必须有 note', strength: 'A', timing: 'pre_gate' },
+  C18: { name: '双产物一致：version 相等、source_hash == source.content_hash、artifact.id 相等', strength: 'A', timing: 'pre_gate', retired: true, retired_reason: '人读视图不再版本化（RENDERS），无 source_hash 可比对；编号保留不复用' },
   C19: { name: '引用文档 status=ACTIVE；applicable_modules 与本 US 模块交集非空', strength: 'A', timing: 'pre_gate' },
   C20: { name: '迁移与回滚成对：migration.required=true 时 migration.rollback 与 rollback.data_rollback 非空；不可逆 DDL 需人工签署 risk_acceptance', strength: 'B', timing: 'pre_gate' },
 }
@@ -265,7 +300,7 @@ export const STAGE_PRE_GATE = {
   A1: ['C13', 'C14'],
   A2: ['C01', 'C02'],
   A3: ['C03'],
-  A4: ['C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C18', 'C19', 'C20'],
+  A4: ['C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C19', 'C20'],
   A5: ['C08', 'C09', 'C12', 'C15'],
 }
 
@@ -324,7 +359,7 @@ export const G3_PREREQUISITES = [
   'G3-P01 A5 结论为 PASS，或 CONDITIONAL_PASS 且 conditions[] 全部 closed',
   'G3-P02 无 status=open 的 blocking 问题',
   'G3-P03 G1、G2 均为 APPROVED（PARTIALLY_APPROVED 不算）',
-  'G3-P04 C01/C02/C03/C05/C06/C07/C11/C15/C17/C18/C19/C20 全通过',
+  'G3-P04 C01/C02/C03/C05/C06/C07/C11/C15/C17/C19/C20 全通过',
   'G3-P05 rollback 四段（strategy/data_rollback/release_order/gray_strategy）均有内容',
   'G3-P06 无 STALE 产物',
   'G3-P07 批次模式下 ART-04 冲突全部关闭',
@@ -335,9 +370,9 @@ export const G3_PREREQUISITES = [
 
 /** G3 审批对象（必须含事实源）。 */
 export const GATE_SUBJECTS = {
-  G1: ['ART-11', 'ART-20', 'ART-22'],
-  G2: ['ART-30', 'ART-31', 'ART-32'],
-  G3: ['ART-40', 'ART-43', 'ART-44', 'ART-42', 'ART-51'],
+  G1: ['ART-20'],
+  G2: ['ART-30'],
+  G3: ['ART-40', 'ART-43', 'ART-50'],
 }
 
 /** 退回只能去这四个阶段。 */
