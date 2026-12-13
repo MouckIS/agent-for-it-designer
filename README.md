@@ -13,6 +13,7 @@
 | 子代理 | `.claude/agents/*.md` | A0 执行（Preflight/校验/登记）、A1 获取、A2 澄清、A3 影响、A4 设计、A5 评审 |
 | 技能 | `.claude/skills/*/SKILL.md` | **操作技能**：`etp-awf-start`/`-run`/`-batch`/`-gate`/`-status`/`-rerun`/`-review`（主线程加载）；**领域技能**：流程协议、SaaS 检查、文档模板、三级检索、数据设计、接口/MQ 设计、平台能力、运行时证据、评审标准 |
 | 知识层 | `AGENTS.md` 第 1–3 章、`docs/knowledge/` | 财经云架构（L0）、ETP 边界（L1）、模块知识（L2）、术语表、检索纪律 |
+| 参考资料 | `docs/reference/` | 五个开源仓库（Superpowers / Everything Claude Code / Matt Pocock Skills / Trail of Bits / Spring Boot Skills）的中文研究笔记与核心译稿，按 A1–A5 逐条对照可吸收的做法，见 [docs/reference/README.md](docs/reference/README.md) |
 
 命令已并入技能：`.claude/commands/` 不再存在，原七条 `/etp-awf-*` 命令现为 `.claude/skills/etp-awf-*/SKILL.md`，由主线程显式加载。
 
@@ -164,3 +165,17 @@ A4 FAIL 输出 `revision-instructions.yaml`，按 `return_to` 只重跑最早受
 ## 8. 兼容其他 coding agent
 
 结构与 Claude Code 一致。若使用 `.codebuddy/` 或其他目录约定，把 `.claude/agents`、`.claude/skills`、`.claude/commands`、`.claude/workflows` 同步复制过去即可；入口约定以 `AGENTS.md`/`CLAUDE.md` 为准。
+
+## 9. 参考资料目录
+
+`docs/reference/` 存放五个上游开源仓库的研究资料（**不是本工作流的一部分**，是设计参考）：
+
+| 需求 | 仓库 | 本地入口 |
+| --- | --- | --- |
+| US 需求澄清 | Superpowers | [brainstorming](docs/reference/superpowers/skills/brainstorming/SKILL.md) |
+| 代码影响分析 | Everything Claude Code | [change-impact](docs/reference/everything-claude-code/skills/change-impact/SKILL.md) |
+| 技术方案设计 | Matt Pocock Skills | [to-spec](docs/reference/matt-pocock-skills/skills/to-spec/SKILL.md) |
+| 技术方案独立评审 | Trail of Bits | [differential-review](docs/reference/trail-of-bits/differential-review/SKILL.md) |
+| Java 技术实现 | Spring Boot Skills | [multi-tenancy](docs/reference/spring-boot-skills/multi-tenancy/SKILL.md) |
+
+全部译稿为 **AI 初译，待人工校对**。体例见 [translation-spec.md](docs/reference/translation-spec.md)，许可证义务见 [licenses.md](docs/reference/licenses.md)（`trail-of-bits/` 为 CC BY-SA 4.0，与本仓库 Apache-2.0 分离）。
