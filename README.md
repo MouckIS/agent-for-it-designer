@@ -2,7 +2,7 @@
 
 用 Claude Code 类 coding agent 完成存量 Spring Boot SaaS 系统的**需求澄清、代码影响分析、技术设计、设计评审**。
 
-本仓库交付的是可直接落地的 **subagent / workflow / skill / command** 资产，不是应用代码。使用方式见 [USAGE.md](USAGE.md)，设计依据见 [Agent技术方案设计-最终版-V1.md](Agent技术方案设计-最终版-V1.md)。
+本仓库交付的是可直接落地的 **subagent / workflow / skill / command** 资产，不是应用代码。使用方式见 [USAGE.md](USAGE.md)，设计依据见 [Agent技术方案设计-DS-V5.md](Agent技术方案设计-DS-V5.md)。
 
 ## 1. 它是什么
 

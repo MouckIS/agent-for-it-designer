@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "main": "./index.js",
-  "description": "AWF: a 17-state technical design workflow for legacy Spring Boot SaaS, with quick/iterative/final verify modes, C01–C24 checks and human gates G1–G3, following Agent技术方案设计-最终版-V1.md.",
+  "description": "AWF: a 17-state technical design workflow for legacy Spring Boot SaaS, with quick/iterative/final verify modes, C01–C24 checks and human gates G1–G3, following Agent技术方案设计-DS-V5.md.",
   "exports": {
     ".": "./index.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
