@@ -51,7 +51,12 @@
 | `change_tier` | `T0` / `T1` / `T2`（只影响深度，不影响门禁） |
 | `risk` | `BLOCKER` / `HIGH` / `MEDIUM` / `LOW` / `INFO` |
 | `impact_type` | `mandatory` / `potential` / `read_only` |
-| `evidence.type` | `graph_proven` / `static_analysis` / `runtime_proven` / `configuration_proven` / `git_history` / `heuristic` / `needs_runtime_confirm` |
+| `evidence.type` | `graph_proven` / `static_analysis` / `runtime_proven` / `configuration_proven` / `contract_declared` / `git_history` / `heuristic` / `needs_runtime_confirm` |
+| `contract`（数据契约归属） | `internal` / `external`（决定能否改语义，见 §7.8） |
+| `external_actor.kind` | `scheduler` / `integration` / `manual_dba` / `low_code` / `external_system` |
+| `sensitivity.verdict` | `sensitive` / `insensitive` / `unknown` |
+| `knowledge_source`（业务链路来源） | `business_graph` / `l0_l1` / `code_entry_mapping` / `contract_registry` / `unavailable` |
+| `unmodeled.kind` | `unregistered_writer` / `unregistered_consumer` / `manual_dba` / `wild_script` / `oral_agreement` / `unmodeled_business` |
 | `confidence` | `high` / `medium` / `low` |
 | `rule.source.type` | `explicit` / `specification` / `existing` / `inferred` / `unknown` / `human` |
 | `decision_status` | `confirmed` / `pending` / `rejected` / `assumption` |
@@ -123,12 +128,17 @@
 | M10 影响精确率 | 人工复核为真的触点数 ÷ 申报触点数 | 抽样复核（每 US 抽 20 条） | 二期 | ≥ 0.80 |
 | M11 语义幻觉率 | 抽检中"证据存在但结论不成立"的条数 ÷ 抽检条数 | 人工抽检 + LLM 交叉复核 | 三期 | ≤ 0.05 |
 | M12 交付周期 | US 登记到 G3 通过的日历天（中位数） | `ART-00` 时间戳 | 一期 | 对比人工基线下降 ≥ 40% |
+| M13 接口↔表映射覆盖率 | 有映射边的接口 ÷ 全部被分析接口（§7.4.3） | `ART-30.interface_table_edges[]` 复算 | 二期 | ≥ 0.80 |
+| M14 外部 actor 登记率 | 已登记外部 actor ÷ binlog 与网关日志中实际出现的写入方/调用方 | `ART-30.external_actors[]` 对账 | 二期 | ≥ 0.90 |
+| M15 未建模影响源可见性 | 输出中已显式暴露的未建模源 ÷ 抽检确认真实存在的未建模源 | `ART-30.unmodeled[]` 抽检 | 一期 | = 1.00（只许漏采，不许漏报） |
+| M16 owner 触达率 | 有 `owner` 的影响点 ÷ 全部影响点 | `ART-30.impacts[]` 复算 | 一期 | ≥ 0.95 |
 
-**三条纪律**：
+**四条纪律**：
 
 1. **M9/M10/M11 不得在本期作为门禁阈值**。本版降级为"二期/三期演进指标"，并在 §15 给出启用前置条件。
 2. **每个指标必须有分母与采集点**，没有分母的指标不进本表。
 3. **指标不得反向驱动产物**。禁止为了压低 M7 而把 `FAIL` 改判 `CONDITIONAL_PASS`。
+4. **M15 的分母是"抽检确认的真实总数"，不是"已知总数"**。它度量的是盲区是否**可见**，不是盲区是否消失——盲区不可消灭，只能显式暴露（§7.10）。因此它只惩罚漏报（有而未暴露），不惩罚漏采（无法获得）。
 
 ### 1.5 变更分级（只裁剪深度，不裁剪门禁）
 
@@ -157,6 +167,28 @@
 | P9 | **机器可判定的事不交给 LLM** | 存在性、包含、相等、闭合一律脚本判定；语义判断才交模型/人 | 让模型"感觉一下覆盖够不够" |
 
 **原则之间的冲突处理**：P2（证据）与 P7（可追溯）冲突时以 P2 为准——有位置但追溯不上的证据，比没有证据更危险，因为它看起来可信。
+
+### 1.7 关联影响的三条补充原则（业务侧与代码侧不是同一种事）
+
+§1.6 的九条原则管"怎么做分析"，本节三条管"分析什么"——它们约束影响面的**取材口径**。补充的理由：代码侧与业务侧的性质不同，用同一套方法处理必然一侧失真。
+
+| 维度 | 代码关联分析 | 业务关联分析 |
+| --- | --- | --- |
+| 数据来源 | **可推导**（代码即事实源） | **必须采集**（意图在代码之外） |
+| 主要动作 | 分析（analyze） | 建模 + 对齐（model & align） |
+| 失败模式 | 漏（召回不全） | **无源可查**（压根没有这份数据） |
+| 自动化程度 | 大部分可自动 | 只能半自动，必须人审 |
+| 归属 | D2 / D3 | D1 |
+
+**原理性约束**：`OrderService.calcAmount()` 的方法体里不存在"这是下单流程的一部分"这个事实——那是人赋予的。再强的静态分析也推不出业务功能。**所以业务关联分析不是"分析"问题，是"建模 + 采集"问题**，方法论重心应放在"接口 → 业务功能"这张映射表怎么建、怎么维护，而不是怎么让算法更聪明。
+
+| # | 原则 | 含义 | 反例 |
+| --- | --- | --- | --- |
+| **P10** | **双中枢而非单中枢** | 接口与数据表是两个独立中枢；只建接口契约必然漏掉调度平台、平台直写表、中间平台传输三类场景（§7.4.4） | "影响面都从接口出发就能覆盖" |
+| **P11** | **双入口而非单入口** | 平台能自动触发的影响分析，**检测不到"字段获取逻辑变更"**（DDL 没变、契约没变、配置没变）；必须有人工语义变更单入口（§7.4.2） | 只等 DDL/契约事件，逻辑类变更全裸奔 |
+| **P12** | **登记即卡点** | 靠人补的台账三个月内必然腐烂，**比没有更糟**——它会让评审误以为已覆盖；登记必须成为发布卡点，且分母必须来自平台（§7.8.2） | 门禁的分母用"代码里的注解"，于是登记率 20% 也能全部通过 |
+
+**P12 的判准**：如果一个登记项没有平台侧全量清单做分母，它的"登记率"就没有意义。门禁读的是**平台快照**，不是代码里的注解集合。
 
 ---
 
@@ -265,7 +297,7 @@ A0 可以读取产物用于展示和转述，但“读过了”不等于专业�
 | --- | --- |
 | 输入 | WF1 的 `A1/A2 bundle + version`、`G1` 结论（quick 为未评审标记）、代码工作树与运行时通道基线 |
 | 固定主链 | A3 影响分析 → G2（按模式）→ A4 技术设计 → A5 独立评审 → G3（按模式） |
-| 可并行任务 | **A3 按四维度分波次派发**（见 §7.3.1）；同一 A4 的数据与契约专项；A5 中相互独立且只读自己输出的评审专题 |
+| 可并行任务 | **A3 按五维度分波次派发**（见 §7.3.1）；同一 A4 的数据与契约专项；A5 中相互独立且只读自己输出的评审专题 |
 | 阶段依赖 | A4 必须消费通过校验且 G2 已处置的影响包；A5 必须消费冻结的 A4 版本；返工后必须重跑受影响下游与 A5 |
 | 结果收集 | 按任务 ID 收集结构化返回并核对完整性；机械合并清单；专业去重、冲突消解和方案整合仍交对应 A3/A4 |
 | 质量检查 | 每阶段执行文件/字段/引用/版本/目录/C 规则检查；A5 的语义评审不能退化成这些机械检查 |
@@ -423,6 +455,9 @@ schedule(stage, frozen_inputs):
 | INF-08 | 代码检索能力 | Grep / Glob / Read / Git（平台内置） | 已有 | — |
 | INF-09 | 回归评测集（历史 US + 人工标注影响集） | 数据集 + 评测脚本 | **二期** | M9/M10 不可用（§1.4） |
 | INF-11 | 契约差异检查 | 对比改动前后的 Controller 签名 / DTO / MQ 消息体 / Feign 接口 | 人工 + 脚本辅助 | 契约类触点必须两侧证据，否则 `evidence_gap` |
+| INF-12 | **契约登记中心**（业务功能字典 + 接口↔表映射 + 外部 actor 台账 + 数据契约） | 仓库内 YAML 事实源 + 校验适配器 | **待建设（§7.8 给出最小可用形态）** | 缺失时 `knowledge_source=contract_registry` 不可用，业务链路置信度封顶 `low`，并登记 `business_graph_gap` |
+| INF-13 | **外部 actor 观测通道**（binlog / 审计日志按连接账号与来源 IP 分组、网关日志按调用方特征聚合） | 只读查询 / 平台导出 | **未建设** | 外部写入方只能靠"反向差集 + 人工确认"，全部标 `needs_runtime_confirm`，且 `external_coverage.complete=false` |
+| INF-14 | **平台任务清单快照**（调度平台、集成平台按 T+1 或每小时导出） | 元数据中心表 / 只读文件 | **未建设** | 登记门禁的分母不可得 → 门禁只报告不阻断（§7.8.2 阶段一） |
 
 
 
@@ -529,6 +564,8 @@ artifact:
 | `gate_sla` | G1/G2/G3 的 `days` 与 `escalate_after_days` | 门禁 |
 | `change_classes` | 12 类变化的 `rerun_from` / `gates` / `semantic` | 重跑判定 |
 | `artifact_header` / `spec_doc_required_fields` | 产物公共头与规范文档必填字段 | 适配器 |
+| `biz_impact` | **业务关联影响**：`modeling_scope`（`importance`×`change_frequency` 的建模门槛）、`sensitivity_dimensions`（六维度名与判据）、`unmodeled_kinds`（六类未建模源）、`owner_required: true`、`biz_function_id_pattern` | A3 整合者、适配器（C21/C24） |
+| `contract_registry` | **契约登记**：`scheduler_annotations`（注解全名）、`data_contract_path`（`data-contract/<table>.yaml` 的目录）、`platform_snapshots[]`（快照路径 + `max_age_days` + 缺失时的降级策略）、`gate_stage`（观察期/增量阻断/全量） | A3/D5、登记门禁（§7.8.2） |
 
 **`missing` 的五个取值**（每个路径项必须声明，不得省略）：
 
@@ -563,7 +600,7 @@ node .cac/lib/verify.mjs --us US-2026-001 --stage A4 --write-coverage
 # 只读 manifest 摘要
 node .cac/lib/verify.mjs --us US-2026-001 --manifest
 
-# 列出 C01–C20 与阶段归属
+# 列出 C01–C24 与阶段归属
 node .cac/lib/verify.mjs --list-checks
 ```
 
@@ -635,7 +672,9 @@ node .cac/lib/fetch.mjs --us US-2026-001 --source ... --force     # 内容已变
 
 ### 4.2 C 规则总表
 
-**C01–C16 原样沿用仓库 `gates-and-checks.md` 的编号与语义**（不得改义，改义会造成同一编号两套含义，正是 V3 的错误）。C17–C20 是本版新增，编号接续。
+**C01–C16 原样沿用仓库 `gates-and-checks.md` 的编号与语义**（不得改义，改义会造成同一编号两套含义，正是 V3 的错误）。C17–C24 是本版新增，编号接续。
+
+**C21–C24 的引入理由**：C01–C20 全部围绕"需求→代码→设计"的**代码侧**链条，无法约束业务侧与外部依赖。业务侧的失败模式不是"引用错"，而是"没有这份数据"——它无法用引用闭合校验发现，只能用"必须显式存在、必须与平台快照核对、缺口必须暴露"这三类断言兜住。这四条规则与 §7.4 的四类边一一对应。
 
 | ID | 规则 | 强度 | 时点 | 失败含义 |
 | --- | --- | --- | --- | --- |
@@ -659,6 +698,10 @@ node .cac/lib/fetch.mjs --us US-2026-001 --source ... --force     # 内容已变
 | ~~C18~~ | **已退役**：视图不再版本化，无可对账字段（§3.6.2）。编号保留不复用 | — | — | — |
 | **C19** | **引用文档 `status=ACTIVE`**；`applicable_modules` 与本 US 模块交集非空（§3.2） | A | pre_gate | 引用过期规范 |
 | **C20** | **迁移与回滚成对**：`migration.required=true` 时 `migration.rollback` 非空且 `rollback.data_rollback` 非空；DDL 含不可逆操作（DROP/TRUNCATE/改类型）时必须有人工签署的 `risk_acceptance` | B | pre_gate | 迁移不可回滚 |
+| **C21** | **六维度敏感性裁决已逐点完成**：每个 `mandatory` 触点的 `sensitivity` 六个维度全部有布尔值（不得缺键）；`sensitive=false` 的每个维度必须有 `insensitive_reason` 非空；`verdict=unknown` 必须挂 `evidence_gap`（§7.9） | A | pre_gate | 敏感性漏判被当成"不敏感" |
+| **C22** | **外部 actor 已登记且与平台快照核对**：`external_actors[]` 每条含 `kind`/`reference`/`owner`/`freq`/`evidence_type`；`evidence_type=contract_declared` 的必须有 `verified=true` 与 `snapshot_ref`（平台清单快照 ID）；`external_coverage.complete=false` 时必须在 `unmodeled[]` 有对应条目 | A | pre_gate | 外部依赖是自述，未与平台核对 |
+| **C23** | **数据契约已登记且口径唯一**：被本次变更触及语义的 `表.字段` 必须在 `data_contracts[]` 中存在；`contract=external` 的字段语义改变时必须有 `change_policy=add_only` 的替代方案或人工签署的 `semantic_change_waiver`；同一字段不得存在两个冲突的 `semantic` 声明（§7.8） | A | pre_gate | 同一字段两套口径同时写 |
+| **C24** | **未建模影响源已显式暴露**：`ART-30.unmodeled[]` 必须存在（允许为空数组）；每条含 `kind`/`what`/`why_unavailable`/`impact_if_wrong`；存在 `unmodeled[]` 非空时 `ART-31` 视图首屏与 G2 审批页必须渲染该行（§7.10） | A | pre_gate | 盲区被"看起来很完整的清单"掩盖 |
 
 ### 4.3 规则的可执行断言
 
@@ -716,6 +759,10 @@ for row in ART-43.rows:
 | RSK-10 | MEDIUM | 间接依赖 / Job / 缓存 / 只读表 / 异步链路 |
 | RSK-11 | LOW | 边缘引用 / 仅日志监控 |
 | RSK-12 | INFO | 仅参考，不产生变更 |
+| RSK-13 | BLOCKER | 变更字段 `contract=external`（数据契约登记为对外契约），且 `sensitivity.precision`/`value_domain`/`historical_data` 任一为真（即语义改变而非纯新增） |
+| RSK-14 | HIGH | 变更接口存在调度类消费方（`external_actors[].kind=scheduler`），且该消费方的 `idempotent=false` |
+| RSK-15 | HIGH | 变更字段存在 binlog 观测到但未登记的写入账号（`unmodeled[].kind=unregistered_writer` 命中该字段） |
+| RSK-16 | HIGH | 变更字段参与对账规则（`data_contracts[].reconciliation=true`），或该字段所在表存在对账作业 |
 
 **计算规则（确定性）**：
 
@@ -726,9 +773,13 @@ risk(us)     = max_level( 所有 impact 的 risk )
 
 `risk_rule_hits` 字段**只允许写 `RSK-NN`**，不允许写中文标签。写标签即 C 规则 FAIL（因为无法比对）。
 
+**RSK-13~16 的判定输入为何必须是字段谓词**：这四条看起来最像"需要判断"，但它们的触发条件都能落到已有字段上——`contract` 是登记值，`idempotent` 是注解必填值，`unmodeled[].kind` 是观测产物，`reconciliation` 是契约文件字段。**风险等级的判定权仍在规则，专业意义（这条风险到底意味着什么）仍由 A3/A5 解释**，与 RSK-01~12 的分工一致。
+
+**RSK-13 的严重度为何是 BLOCKER**：`contract=external` 且语义改变，意味着"同一字段两套口径同时写"。这不是"可能出问题"，而是"必然静默污染且历史数据无法区分"——后果不可回滚。门禁的正确处置是拦住，让它走**新增字段**而不是改原字段（§7.8）。
+
 ### 4.5 证据模型
 
-#### 4.5.1 七种类型与使用约束
+#### 4.5.1 八种类型与使用约束
 
 | 类型 | 含义 | 可用于 mandatory | 额外要求 |
 | --- | --- | --- | --- |
@@ -739,6 +790,11 @@ risk(us)     = max_level( 所有 impact 的 risk )
 | `git_history` | 历史提交 | ❌ | 只能作辅证 |
 | `heuristic` | 模式推断 | ❌ | **必须写推断链**（从什么现象推出什么结论，缺一步即无效） |
 | `needs_runtime_confirm` | 静态无法确认 | ❌ | 必须同时存在 `evidence_gap` 四要素 |
+| `contract_declared` | 注解或契约文件声明（`@ScheduleTask`、`data-contract/*.yaml`、业务功能字典） | ❌ **单独不可** | 必填 `reference`（注解位置或文件路径）+ `registry_id`（登记系统 ID）+ `verified`；**必须与 `configuration_proven`（平台清单核对）配对**才可支撑 mandatory |
+
+**`contract_declared` 为什么不能单独支撑 `mandatory`**：它是"自己声明自己"。注解说"这个接口由 TASK_ORDER_DAILY 调度"，与平台清单里真有这个任务、路径一致、频率一致，是**两个不同的证据**。只有后者能证明声明为真。
+
+这与 §7.8.2 的门禁四方向一一对应：方向 1（代码有注解 → 平台无任务）是幽灵声明，方向 2（平台有任务 → 代码无注解）是漏登记。**若允许 `contract_declared` 单独成立，方向 1 永远不会被发现**——而这正是"注解写成断言而非外键"的死法。
 
 #### 4.5.2 evidence_gap 四要素（缺一即无效）
 
@@ -760,6 +816,10 @@ due: 2026-12-01
 | HIGH | ≥2 | 同上 |
 | MEDIUM | ≥1 | 任意可复核类型 |
 | 契约变更 | 生产方 + 消费方各 ≥1 | 两侧都要有 |
+| **外部 actor（`kind=scheduler`）** | ≥2 | ≥1 条 `configuration_proven`（平台任务清单快照核对） |
+| **外部 actor（`kind=integration`/`manual_dba`/`external_system`）** | ≥1 | 有观测证据（binlog / 审计日志 / 平台配置链接）时为 `runtime_proven`/`configuration_proven`；仅有登记时为 `contract_declared` + `verified=false`，且 `impact_type` 不得为 `mandatory` |
+
+**最后一行的理由**：外部 actor 的登记可以来自"人说他每天在写这张表"，也可以是"binlog 里确实有这个账号在写"。前者不能支撑必改项——它没有可复核的坐标。这不是对登记的不信任，而是对**证据类型**的纪律：`contract_declared` 单独不可用（§4.5.1）。
 
 ### 4.6 规则执行与记录
 
@@ -773,7 +833,7 @@ due: 2026-12-01
 
 | 时机 | 跑哪些 |
 | --- | --- |
-| 阶段产物落盘后 | 该阶段的 `pre_gate` 规则（A1→C13/C14；A2→C01/C02；A3→C03；A4→C05/C06/C07/C11/C15/C17/C19/C20；A5→C08/C09/C12/C15）+ `SRC-HASH` 自检 |
+| 阶段产物落盘后 | 该阶段的 `pre_gate` 规则（A1→C13/C14；A2→C01/C02；A3→C03/C21/C22/C23/C24；A4→C05/C06/C07/C11/C15/C17/C19/C20；A5→C08/C09/C12/C15）+ `SRC-HASH` 自检 |
 | 门禁通过后 | `post_gate` 规则（C04/C10） |
 | 状态迁移前 | 全量重跑适用子集（防"上次通过了这次不算"） |
 
@@ -787,7 +847,7 @@ due: 2026-12-01
 
 | 规则 | 本期执行方式 | 三期 |
 | --- | --- | --- |
-| C01–C04, C06–C09, C11–C12, C14–C19 | Workflow 校验适配器读 YAML 逐条断言 | CI 里用 JSON Schema + 脚本，脱离 LLM |
+| C01–C04, C06–C09, C11–C12, C14–C19, C21–C24 | Workflow 校验适配器读 YAML 逐条断言 | CI 里用 JSON Schema + 脚本，脱离 LLM |
 | C05, C13, C20 | Workflow 校验适配器 + 正则/结构匹配 | 静态分析器 |
 | C10 | 比对 `human_edits[]` 时间戳与 `approvals[].decided_at` | 同左（已经是机械判定） |
 | 语义级"结论是否成立" | A5 抽样 | 语义校验器（INF-05） |
@@ -1139,56 +1199,87 @@ open_questions:
 | 为每个触点提供可复核证据 | 修改代码 |
 | 判定影响类型与风险等级 | 决定是否接受风险（人） |
 | 登记跨 US 冲突与证据缺口 | 评价需求合理性（A2） |
+| **锚定双中枢**（接口 + 表.字段），建接口↔表映射边 | 决定业务功能是什么（人给的字典） |
+| **采集外部 actor 台账**（调度/集成/人工 DBA） | 对接平台 API 取全量清单（那是元数据工程，见 §7.8.4） |
+| **逐消费方做六维度敏感性裁决** | 判断对账差异是否可接受（财务/合规） |
+| **显式暴露未建模影响源** | 让盲区消失（做不到，只能可见） |
 
-**上下文白名单**：`ART-20`（含 `decisions[]`）、`ART-01`、图谱、仓库代码、运行时能力（若可用）、`ART-04`。**不得读 A4 及之后的产物**（防止"按设计找影响"的确认偏差）。
+**上下文白名单**：`ART-20`（含 `decisions[]` 与 **`change_semantics{}`**）、`ART-01`、图谱、仓库代码、运行时能力（若可用）、`ART-04`、**契约登记中心（业务功能字典 / 数据契约 / 平台任务清单快照，§3.1 INF-12~14）**。**不得读 A4 及之后的产物**（防止"按设计找影响"的确认偏差）。
+
+**A3 的三类判断分别归谁（防越界）**：
+
+| 判断 | 归谁 | 理由 |
+| --- | --- | --- |
+| "这个接口服务于哪个业务功能" | **人给字典，A3 只做映射** | 意图在代码之外，模型推不出来 |
+| "这个消费方对值变化敏感吗" | **A3 逐点裁决 + 必写理由** | 需要理解业务语义，但可复核 |
+| "这个风险能不能接受" | **人（G2）** | 接受风险是决策，不是分析 |
+
+**绝不指望自动化的三类判断**（§7.10 的边界）：合规/审计口径（"这个字段变化是否触发监管报送要求"）、财务/结算口径（"对账差异是否可接受"）、外部合作方约定（合同里写死的字段语义）。这三类只能**显式列给人**，不得由 A3 给结论。
 
 ### 7.2 产物
 
 | 产物 | 文件 | 内容 |
 | --- | --- | --- |
-| **ART-30**（唯一事实源） | `03-impact/impact-package.yaml` | 触点、**`impacts[].evidence[]`（原 ART-32 证据清单）**、`evidence_gaps[]`、检索留痕、冲突 |
+| **ART-30**（唯一事实源） | `03-impact/impact-package.yaml` | 触点、**`impacts[].evidence[]`（原 ART-32 证据清单）**、`evidence_gaps[]`、检索留痕、冲突、**`change_semantics{}`**、**`biz_functions[]`**、**`entry_points[]`**、**`biz_impact[]`**、**`external_actors[]`**、**`data_contracts[]`**、**`interface_table_edges[]`**、**`unmodeled[]`**、**`owner_rollup[]`** |
 | ART-31（视图） | `03-impact/impact-analysis.md` | 由 `--render ART-31` 生成，**不手工写** |
-| 分片 | `03-impact/shards/D1–D4.yaml` | 四维度并行中间件，整合后并入 ART-30 |
+| 分片 | `03-impact/shards/D1–D5.yaml` | 五维度并行中间件，整合后并入 ART-30 |
 
-### 7.3 分析七步（顺序不可颠倒）
+**ART-30 为何是唯一事实源而不拆成多份**：`external_actors[]`、`data_contracts[]`、`biz_impact[]` 三者与 `impacts[]` 之间是**互相引用**的关系（触点挂外部 actor，外部 actor 挂数据契约，业务影响汇总引用触点）。拆成多份文件后，每次引用闭合校验要跨文件读盘，且版本对齐从"一份"变成"N 份"。§11.1.3 的三条精简判据（无独立读者、无独立写者、不能机械投影）在这里全部命中，因此并入 ART-30。
+
+### 7.3 分析十步（顺序不可颠倒）
+
+原来的七步只覆盖**代码侧**扩散，第 1 步直接是"规则→入口映射"。它有一个隐含假设：**影响面都从接口出发**。这个假设在调度平台、平台直写表、中间平台传输三类场景下不成立（§7.4.4），于是"接口层面分析完了但心里没底"。本版在前后各加一段：**前面先立语义基准与双中枢锚定，后面补缝合与敏感性裁决**。
 
 | # | 步骤 | 产出 | 为什么这个顺序 |
 | --- | --- | --- | --- |
-| 1 | 规则→入口映射（`find_entry_points`） | 候选入口清单 | 从需求找代码，不从代码找需求 |
-| 2 | 调用链与数据读写（`blast_radius` / `data_read_write_paths`） | 候选触点集 | 图谱给广度 |
-| 3 | **静态代码复核**（Read/Grep 关键文件） | 确认/否定候选 | **图谱会漂移，必须复核**；不复核的图谱结论不能作 `graph_proven` |
-| 4 | 运行时证据（可选） | `runtime_proven` 或 `needs_runtime_confirm` | 静态定不了的才用 |
-| 5 | 横向逐项检查（DB / 缓存 / MQ / API / 权限 / 租户） | 六类补充触点 | 防漏，这六类是历史事故高发区 |
-| 6 | 存量行为对比 | `constraints[]` | 改动会不会破坏现有行为 |
-| 7 | 风险分级（RSK 规则）+ 冲突检测 | `risk` / `CONFLICT` | 最后算，因为依赖前面全部结果 |
+| 0 | **变更语义单**（人工确认，见 §7.4.2） | `change_semantics{}`：变/不变清单 + 六维度预判 | 后续所有判断的基准。没有它，评审退化成"看一眼觉得没问题" |
+| 1 | **双中枢锚定**（接口 + 表.字段） | 命中的接口集与字段集 | 只锚接口必然漏外部写入方；只锚表必然漏接口消费方 |
+| 2 | 规则→入口映射（`find_entry_points`） | 候选入口清单 | 从需求找代码，不从代码找需求 |
+| 3 | 调用链与数据读写（`blast_radius` / `data_read_write_paths`） | 候选触点集 | 图谱给广度 |
+| 4 | **静态代码复核**（Read/Grep 关键文件） | 确认/否定候选 | **图谱会漂移，必须复核**；不复核的图谱结论不能作 `graph_proven` |
+| 5 | 运行时证据（可选） | `runtime_proven` 或 `needs_runtime_confirm` | 静态定不了的才用 |
+| 6 | 横向逐项检查（DB / 缓存 / MQ / API / 权限 / 租户 / **外部 actor**） | 七类补充触点 | 防漏，这七类是历史事故高发区 |
+| 7 | **缝合**：用「接口↔表」边把服务域与数据域合成一张子图，按 owner 去重 | 统一影响子图 | 两侧各自完整但互不连通时，走不到"哪些下游表受影响" |
+| 8 | **敏感性裁决**：逐消费方过六维度（§7.9） | `sensitivity{}` + 不敏感理由 | 判定标准不是"有没有引用"，而是"这个消费方对值的变化敏感吗" |
+| 9 | 存量行为对比 | `constraints[]` | 改动会不会破坏现有行为 |
+| 10 | 风险分级（RSK 规则）+ 冲突检测 + 按 owner 汇总 | `risk` / `CONFLICT` / `owner_rollup[]` | 最后算，因为依赖前面全部结果 |
 
-**第 3 步不可跳过**：图谱说"这里引用了 X"，代码里可能已经删了；图谱说"没有别的调用方"，可能有反射/SPI。凡未经代码复核的图谱结论，`evidence.type` 只能是 `heuristic`，不能是 `graph_proven`。
+**第 4 步不可跳过**：图谱说"这里引用了 X"，代码里可能已经删了；图谱说"没有别的调用方"，可能有反射/SPI。凡未经代码复核的图谱结论，`evidence.type` 只能是 `heuristic`，不能是 `graph_proven`。
 
-### 7.3.1 四维度拆分与波次派发
+**第 0 步为什么必须有**：平台能自动触发的三类变更（DDL、契约 diff、配置项）都带事件；**"字段获取逻辑变更"不带任何事件**——DDL 没变、契约没变、配置没变，编译器和 IDE 引用查找也全都发现不了。这条变更只能由人写成语义单，它是唯一入口。
 
-A3 的并行**按影响维度拆，不按模块拆**。两者正交：按模块分片解决的是"广度"（同一类判断多做几份）；按维度拆分解决的是"深度与盲区"（四类判断各由专职角色负责，谁漏了会留痕）。
+**第 10 步为什么按 owner 汇总**：同一个 owner 名下 5 个影响点，对他来说是一件事，不是清单里的 5 行。按人分发的确认效率与按触点分发差一个数量级。
+
+### 7.3.1 五维度拆分与波次派发
+
+A3 的并行**按影响维度拆，不按模块拆**。两者正交：按模块分片解决的是"广度"（同一类判断多做几份）；按维度拆分解决的是"深度与盲区"（五类判断各由专职角色负责，谁漏了会留痕）。
 
 | 维度 | 负责范围 | 独占的横向类别 | 必做步骤（缺一即 FAIL） |
 | --- | --- | --- | --- |
 | **D1 业务影响** | 页面/功能入口、完整业务操作涉及的接口、上下游业务流程、跨角色/跨组织/跨租户操作、必须保持的历史业务行为 | — | `entry_point_mapping`、`static_review`、`baseline_compare` |
 | **D2 代码影响** | 直接与间接调用者、接口实现、父类子类与动态分派、跨模块依赖、Spring 注入与事件监听、定时任务/反射/注解扫描等间接调用、受影响的测试代码 | — | `blast_radius`、`static_review` |
-| **D3 数据与接口影响** | REST 契约、Dubbo 接口与消费者、DTO/VO、数据库表结构索引约束、MQ 生产与消费、Redis Key 与失效机制、MinIO 等外部存储 | `db`、`cache`、`mq`、`api` | `static_review`、`horizontal_check` |
-| **D4 非功能及运行影响** | 权限与租户隔离、事务边界、幂等与并发、性能与容量、日志指标 Trace、历史数据兼容 | `permission`、`tenant` | `static_review`、`baseline_compare`、`horizontal_check` |
-| **整合者** | 归并四份分片、去重、分配正式触点 ID、重算风险、交叉校验、写 `ART-30/31/32` | — | `risk_and_conflict` |
+| **D3 数据与接口影响** | REST 契约、Dubbo 接口与消费者、DTO/VO、数据库表结构索引约束、MQ 生产与消费、Redis Key 与失效机制、MinIO 等外部存储、**接口↔表映射边**、**数据契约与写入方** | `db`、`cache`、`mq`、`api` | `static_review`、`horizontal_check`、`interface_table_edge` |
+| **D4 非功能及运行影响** | 权限与租户隔离、事务边界、幂等与并发、性能与容量、日志指标 Trace、历史数据兼容、**六维度敏感性裁决** | `permission`、`tenant` | `static_review`、`baseline_compare`、`horizontal_check`、`sensitivity_adjudication` |
+| **D5 外部依赖影响** | 调度平台任务、集成平台作业、平台直写表、中间平台传输、人工 DBA、野生脚本与未登记消费方 | **`external`（独占）** | `external_actor_survey`、`unmodeled_exposure` |
+| **整合者** | 归并五份分片、**缝合双中枢**、按 owner 去重、分配正式触点 ID、重算风险、交叉校验、写 `ART-30` | — | `risk_and_conflict`、`stitching` |
 
 **波次（不可乱序）**：
 
 ```text
-wave 1  D1 业务影响            ← 必须先完成：规则→入口映射
-wave 2  D2 / D3 / D4 并行      ← 读 D1 的入口清单，不得各自从代码反推入口
-wave 3  整合者                 ← 读四份分片，归并 + 交叉校验 + 重算风险
+wave 1  D1 业务影响            ← 必须先完成：规则→入口映射 + 业务功能归属
+wave 2  D2 / D3 / D4 / D5 并行 ← 读 D1 的入口清单，不得各自从代码反推入口
+wave 3  整合者                 ← 读五份分片，缝合 + 归并 + 交叉校验 + 重算风险
 ```
 
-**为什么 D1 是屏障**：七步第 1 步是"从需求找代码，不从代码找需求"。若 D2/D3/D4 与 D1 同时启动，它们会各自从代码搜索起步，正是这条规则明令禁止的方向。所以 D2/D3/D4 的输入**必须包含** D1 的 `03-impact/shards/D1.yaml`。
+**为什么 D1 是屏障**：第 2 步是"从需求找代码，不从代码找需求"。若 D2–D5 与 D1 同时启动，它们会各自从代码搜索起步，正是这条规则明令禁止的方向。所以 D2–D5 的输入**必须包含** D1 的 `03-impact/shards/D1.yaml`。
 
 **同一波次的分片互相不可读**：D2/D3/D4 各写各的，不得读兄弟分片的输出（避免循环引用与互相抄结论）；只有整合者读全部。
 
-**横向六类每类只归一个维度**：`db`/`cache`/`mq`/`api` 归 D3，`permission`/`tenant` 归 D4，其它维度不得再写，避免顶层计数失真。"没查"与"查了没有"是不同的事实，六类必须逐项留痕。
+**横向七类每类只归一个维度**：`db`/`cache`/`mq`/`api` 归 D3，`permission`/`tenant` 归 D4，**`external` 归 D5 独占**，其它维度不得再写，避免顶层计数失真。"没查"与"查了没有"是不同的事实，七类必须逐项留痕。
+
+**`external` 为什么必须独立成一类而不是并进 `api`**：调度平台调接口在代码里只留被调方，看不到调用方；平台直写表代码里零痕迹；中间平台传输可能只有导出代码。这三类**既不在代码仓库里，也不走接口**，并进 `api` 就等于宣称"从接口能查到"，而这正是漏掉它们的根因。
+
+**D5 与 D2/D3 的边界（防重复计数）**：D5 只负责"不在代码仓库里的 actor"；凡调用方能在代码里定位到 `file:line` 的，归 D2/D3，不得在 D5 再报一次。**D5 的输出形态也不同**——它不是 `impacts[]` 里的触点，而是 `external_actors[]` 与 `unmodeled[]`（§7.7 / §7.10）。
 
 **维度状态**：`produced` / `degraded` / `failed`。**`failed` 不得当作已完成**——它意味着缺一整类影响，整合者必须据此降置信或阻断。
 
@@ -1202,11 +1293,156 @@ wave 3  整合者                 ← 读四份分片，归并 + 交叉校验 + 
 | `dimension_gap` | 某条规则没有任何维度认领 | 有则补维度 |
 | `business_graph_gap` | 业务图谱不可用导致业务链路结论降级 | 有则登记缺口 |
 
-**业务链路结论的知识来源**（`business_graph` / `l0_l1` / `code_entry_mapping` / `unavailable`）：只有 `business_graph` 才是权威业务链路源。非 `business_graph` 时**不得给出高置信业务链路结论**，且必须登记 `business_graph_gap`。这条与 AGENTS.md 第 4 章（图谱尚未实现）直接对应——当前实际取值多为 `code_entry_mapping` 或 `l0_l1`。
+**业务链路结论的知识来源**（`business_graph` / `l0_l1` / `code_entry_mapping` / `contract_registry` / `unavailable`）：只有 `business_graph` 才是权威业务链路源。`contract_registry`（注解与契约文件登记的映射）**可以给 `medium`，但不得给 `high`**——注解只覆盖被登记的部分，未登记的部分不可见。非 `business_graph` 时**不得给出高置信业务链路结论**，且必须登记 `business_graph_gap`。这条与 AGENTS.md 第 4 章（图谱尚未实现）直接对应——当前实际取值多为 `code_entry_mapping` 或 `l0_l1`。
 
 > **实现侧事实源**：维度集合、必做步骤与横向归属的唯一事实源是 `.cac/lib/constants.mjs` 的 `A3_DIMENSIONS`；本节只解释"每个角色做什么"，改维度集合改那里。
+>
+> **⚠️ 实现与本文的差口（诚实记账，按 D-13 必须显式标注）**：本文 §7 新增的 D5 维度、`external` 横向类别、C21–C24、RSK-13~16、`contract_declared` 证据类型与 ART-30 的九张新表，**当前 `.cac/lib/constants.mjs` 与 `checks.mjs` 尚未实现**。落地顺序见 §7.16，其中"`external` 横向类别 + RSK-13~16 + C21–C24"是第一优先级——**在这些常量补齐之前，本文对业务侧与外部侧的约束只对人工评审有效，机械校验不会拦**。不得把本文当作"已具备该能力"的依据。
 
-### 7.4 触点字段
+### 7.4 关联影响模型（双中枢 / 双入口 / 四类边 / 外部 actor）
+
+本节回答"用什么模型表达影响面"。7.4.1–7.4.4 四个小节分别给出模型、入口、边与外部 actor 四件事，**它们是后续所有字段格式的依据**。
+
+#### 7.4.1 模型：接口 + 数据 双中枢
+
+```
+                        业务功能 / 场景 / 规则
+                              ↑（人给：PRD / 用例 / 术语表 / 业务功能字典）
+        ┌─────────────────────┴─────────────────────┐
+        │                                            │
+   ★ 接口契约 ★  ←── 服务目录 ──→  消费方（已登记）
+   (路径/方法/字段)                          ↑
+        │                                   │ 网关日志（实际调用方）
+        │  ★★ 接口 ↔ 表.字段 映射（静态分析产出）★★
+        │                                   │
+   ★ 数据契约 ★  ←── 血缘平台 ──→  下游表/指标/报表
+   (表.字段/语义/读写方)                      ↑
+        │                                binlog（实际写入方）
+        ↓
+   写入方：应用 / 调度平台 / 集成平台 / 人工 DBA
+```
+
+**为什么接口是中枢**：接口（路径 + 方法 + 请求/响应契约）是唯一同时被业务侧和代码侧都描述的东西——PRD 会写接口路径，Controller 注解也写接口路径。
+
+**为什么必须加数据中枢**：调度平台、平台直写表、中间平台传输这三类场景**全部不走接口**，只暴露在数据契约上。在 Spring Cloud 项目里，绝大多数团队只建了接口契约，没建数据契约，这就是"接口层面分析完了但心里没底"的根因。
+
+**两个中枢各自的盲区，正好由对方补**：
+
+| 只看接口中枢 | 只看数据中枢 |
+| --- | --- |
+| 漏平台直写表（代码零痕迹） | 漏前端与外部消费方（不碰表） |
+| 漏中间平台传输（无调用关系） | 漏接口层的值域/精度变化影响 |
+| 漏调度任务的批量放大效应 | 漏权限点与租户分支 |
+
+#### 7.4.2 变更入口：双入口缺一不可
+
+| 变更类型 | 平台能检测吗 | 为什么 |
+| --- | --- | --- |
+| 表结构变更（DDL） | 能（DDL 平台触发） | 有事件 |
+| 接口契约变更（OpenAPI diff） | 能（服务目录触发） | 有 diff |
+| 配置项变更 | 能（配置中心触发） | 有引用关系 |
+| **字段获取逻辑变更** | **不能** | **DDL 没变、契约没变、配置没变** |
+
+```
+入口A：平台事件（自动）          入口B：语义变更单（人工，必填）
+  DDL / 契约 / 配置变更              字段获取逻辑变更
+         ↓                                ↓
+    自动扩散                       人工填写变更语义 diff
+         └───────────┬────────────────────┘
+                     ↓
+               统一影响分析
+```
+
+**入口 B 是"改字段获取逻辑"场景的唯一入口。** 没有它，两个平台都不会发出任何事件，本次分析连启动都不会发生。
+
+**顺带一个被忽略的变更源**：DDL 变更平台和 CI/CD 发布平台本身就是元数据源，但用途不同——它们是**变更事件入口**，可以自动触发影响分析，比"需求来了人工发起"可靠得多。
+
+#### 变更语义单（`change_semantics`，写进 ART-20 扩展段）
+
+把"改了什么"写成变/不变清单。这是后续所有判断的基准，也是 LLM 判定的输入。**半小时的投入，收益最大。**
+
+```yaml
+change_semantics:
+  entry: B                        # A（平台事件）| B（人工语义单）
+  entity: order_main.amount
+  interface: GET /api/order/detail
+  before: "下单时写入快照，精度 2 位，实时读"
+  after: "按明细实时汇总，精度 4 位，200ms 缓存"
+  unchanged: [字段名, 类型BigDecimal, 接口路径, 表结构]
+  dimension_prejudge:             # ★ 精髓：让人先自己勾一遍
+    value_domain: true
+    precision: true
+    timing: false
+    historical_data: true
+    performance: true
+    idempotency: false
+  source_ref: OQ-007              # 若来自 A2 的澄清答复，必须回指
+```
+
+**"影响维度预判"是精髓**：让人先自己勾一遍，等于强迫他思考，比写自由文本有效得多。它也给了 A3 一个可对照的基准——若 A3 的裁决结果与人的预判不一致，差异本身就是要讨论的点。
+
+#### 7.4.3 四类边，职责不重叠
+
+| # | 边 | 产出方 | 本期状态 |
+| --- | --- | --- | --- |
+| 1 | 接口 → 消费方 | 服务目录（登记）+ 网关日志（实际） | 部分（服务目录登记率未知） |
+| 2 | 表.字段 → 下游 | 血缘平台 | 需验证（OLTP 是否字段级） |
+| 3 | **接口 ↔ 表.字段** | **静态代码分析（Mapper/JPA/SQL/ORM）** | **必建，且是瓶颈** |
+| 4 | 表 → 写入方 | 血缘平台 + binlog + 集成平台配置 | 需验证 |
+
+**第 3 类边是全套方案的连通性关键，也是唯一必须自建的一块。** 没有它，服务目录的接口图和血缘平台的数据图各自完整但互不连通，影响分析无法从"改了哪个接口字段"走到"哪些下游表受影响"。
+
+**第 3 类边的技术路线**取决于数据访问方式分布（MyBatis XML / JPA / JdbcTemplate / 自研）。若 MyBatis XML 占大头且大量用动态 SQL，纯静态解析准确率会是长期难题，必须**静态解析 + 运行时 SQL 采样**双保险（见 §16.2 待确认问题 3）。
+
+#### 7.4.4 三类外部 actor：同一件事的三个面
+
+这三个场景表面无关，实质是同一件事：**它们都不在代码仓库里，也不走接口**。
+
+| 场景 | 从哪发起 | 代码里有痕迹吗 | 静态分析能看到吗 |
+| --- | --- | --- | --- |
+| 调度平台调接口 | 平台配置 | 只有被调方的接口 | 看不到调用方 |
+| 平台直写数据表 | 平台配置 | 完全没有 | 完全看不到 |
+| 平台传数据到中间平台 | 平台配置 | 可能只有导出代码 | 看不到消费方 |
+
+**没有外部 actor 台账，"影响多少处"这个数字一定是错的**，而且错得危险——会报"17 处代码"，然后漏掉 3 个外部平台，其中一个每天凌晨跑一次，坏了一周后才在对账时发现。
+
+#### 调度平台调接口
+
+**影响特点**：不在调用图里，静态分析必然漏；批量调用会放大性能问题（在线 1 次 200ms 没事，批量 10 万次是灾难）；**发现延迟极高**（日批任务改坏了，第二天凌晨才炸，且往往要补数据）；幂等性要求不同（重跑是常态，接口不幂等，重跑就出脏数据）。
+
+**怎么找**：① 调度平台任务清单（任务 → 接口/服务映射）——必须"进口"，没有替代品；② 兜底：网关日志按调用方特征聚合（来源 IP 段、User-Agent、调用时间分布），**凌晨整点集中调用的，基本就是调度任务**。
+
+**严重度**：调度类消费方命中时，严重度至少 HIGH（对应 RSK-14）。
+
+#### 平台直写表（三个里最危险）
+
+代码里零痕迹，后果不可回滚。
+
+> 你把 `amount` 从"下单快照"改成"按明细实时汇总"，代码侧改完了。但外部平台还在往 `amount` 写快照值 → **同一字段两套口径同时写**，谁后写谁生效，数据静默污染，历史数据无法区分。
+
+| 手段 | 说明 |
+| --- | --- |
+| **binlog / 审计日志按连接账号和来源 IP 分组** | 最有效。应用连库账号 vs 外部平台账号通常不同，这是唯一能证明"谁真在写"的硬证据 |
+| 数据库账号权限清单 | 哪些账号对该表有 INSERT/UPDATE 权限，属于谁 |
+| 表变更历史 | 建表/改字段是谁提的需求，可反推写入方 |
+| **反向差集** | **代码里出现的表 vs 库里实际被写的表，差集即外部写入候选** |
+| 平台侧数据映射配置 | 集成平台的"源表 → 目标表"作业配置 |
+
+**方法论要点**：对"有外部写入方"的表，字段语义变更不能走普通需求流程，必须走**数据契约变更流程**——先冻结写入、或双写过渡、或新增字段而不是改原字段。
+
+判断标准：**这个字段是"我方的内部实现"还是"对外契约"？** 后者只能新增、不能改语义（落到 `contract: external`，见 §7.8）。
+
+#### 平台传输到中间平台
+
+**影响特点**：没有调用关系，**不报错**，只有对账时才暴露；中间平台是另一个契约端点，有自己的下游；改了上游表 → 中间平台口径静默错 → 下游全错。
+
+**怎么找**：① 数据交换/集成平台的作业配置（源表 → 中间表 → 目标）；② 数据血缘（表级 → 字段级，字段级通常要人工补）；③ **对账文件 / 核对规则**：最实用的检测手段——哪些字段参与对账，改它就会导致对账不平；④ 中间平台的下游注册信息。
+
+**方法论要点**：对这类链路，验收标准不是"代码改对了"，而是**"对账能平"**。回归清单必须有对账验证。
+
+### 7.5 触点字段
+
+**触点分两层**：`target` 是"改哪里"（代码坐标），`owner` / `business` / `external_refs` 是"谁受影响"（影响面）。两者必须同一条记录里都有——**只有代码坐标的触点，产出的是一份"改哪里"清单，不是影响分析**。
 
 ```yaml
 impacts:
@@ -1224,6 +1460,17 @@ impacts:
         reference: "file:src/main/java/com/xxx/RefundService.java:142"
         confidence: high
     affected_features: [退款申请, 余额校验]
+    # ---- 业务侧与外部侧（新增，字段格式见 §7.7 / §7.8）----
+    owner: 张工                      # ★ 影响分析的终点是"通知到人"，必填
+    owner_team: trade-team
+    business:
+      biz_function_refs: [BIZ-0012]  # ★ 引用业务功能字典 ID，不写自由文本
+      knowledge_source: contract_registry   # business_graph | l0_l1 | code_entry_mapping | contract_registry | unavailable
+      entry_points: [ENTRY-003]
+      confidence: medium
+    external_refs: [EXT-001, EXT-004]      # 指向 ART-30.external_actors[]
+    data_contract_refs: [DC-002]           # 指向 ART-30.data_contracts[]
+    sensitivity: null                      # mandatory 触点不得为 null（C21）
     reason: "现有实现不校验余额，需求要求校验"
     constraints: [ "退款流程已在生产运行 3 年，不得改变成功路径的行为" ]
     risk: HIGH
@@ -1231,6 +1478,8 @@ impacts:
     status: confirmed               # confirmed | pending | unconfirmed
     evidence_gap: null
 ```
+
+**`owner` 为什么必填**：影响分析的产物最终要按人分发确认。没有 owner 的清单是噪音——评审时它会变成"大家都知道要改，但没人负责确认"。G2 的阻断项 `G2-B05` 就是拦这个（§7.15）。
 
 **`evidence_gap` 的强制规则**：
 
@@ -1242,12 +1491,352 @@ impacts:
 
 **`mandatory` 的证据底线**：至少一条 `graph_proven` / `static_analysis` / `runtime_proven` / `configuration_proven`。`needs_runtime_confirm` **不能单独支撑 mandatory**（V3 F-28 的死结在这里解开：mandatory 要么有实证据，要么降级为 `potential` 并在 G2 说明）。
 
-### 7.5 风险与阻断
+### 7.6 业务关联影响的格式（`biz_impact`）
+
+业务关联影响的载体不是 `impacts[]` 里的某一行，而是**三张互相引用的登记表（字典 / 映射 / 汇总）+ 触点上的一个挂载点**：
+
+| 表 | 位置 | 谁写 | 回答什么 |
+| --- | --- | --- | --- |
+| **业务功能字典** `biz_functions[]` | `03-impact/impact-package.yaml`（`ART-30`） | 人维护，A3 只读引用 | 这个系统有哪些业务功能（ID 化，杜绝 20 种叫法） |
+| **接口 → 业务功能映射** `entry_points[]` | 同上 | A3 产出（依据注解/字典/PRD），人确认 | 这个接口服务于哪个业务功能 |
+| **触点业务归属** `impacts[].business` | 同上 | A3 | 这个改动影响哪个业务功能、什么角色、什么入口 |
+| **业务影响汇总** `biz_impact[]` | 同上 | 整合者按 owner 汇总 | 对**这个业务功能**来说，本次改动的整体影响是什么 |
+
+**为什么字典必须独立成表而不是写进触点**：同一业务功能会被多个触点引用，也会跨 US 复用。写进触点必然出现"下单/创建订单/订单提交"三种叫法，跨 US 时无法聚合。**必须引用字典 ID，CI 校验 ID 是否存在——又是一个外键。**
+
+#### 7.6.1 业务功能字典 `biz_functions[]`
+
+```yaml
+biz_functions:
+  - id: BIZ-0012
+    name: "订单退款"
+    aliases: [退款申请, 退货退款]        # 检索用，允许别名但不允许成为主名
+    domain: trade                        # 业务域，用于圈定建模范围
+    owner: 张工
+    owner_team: trade-team
+    actors: [财务, 客服, 消费者]          # 参与角色
+    entry_points: [ENTRY-003, ENTRY-007]
+    importance: high                     # high | medium | low —— 决定是否纳入建模范围（§7.8）
+    change_frequency: high               # high | medium | low —— 同上
+    modeled: true                        # false 表示"未建模"，输出必须暴露（§7.10）
+    knowledge_source: contract_registry  # 这个功能的业务链路知识从哪来
+    note: "含余额渠道与积分渠道两个分支"
+```
+
+**`importance` × `change_frequency` 是"建不建模"的判据**，不是"重不重要"的形容词（§7.8）。这两个字段必须由人给，A3 不得自评。
+
+#### 7.6.2 接口 → 业务功能映射 `entry_points[]`
+
+```yaml
+entry_points:
+  - id: ENTRY-003
+    kind: http                           # http | dubbo | mq | schedule | page
+    reference: "GET /api/order/detail"
+    module: order
+    biz_function_refs: [BIZ-0012]
+    mapping_source: annotation           # annotation | contract_file | prd | manual | inferred
+    confidence: high                     # inferred 时不得为 high
+    evidence:
+      - type: contract_declared
+        reference: "file:src/main/java/com/xxx/OrderController.java:88"
+        registry_id: BIZ-0012
+        verified: true                   # 是否已与业务功能字典核对
+    owner: 张工
+```
+
+**`mapping_source` 的五值决定了可信度上限**：
+
+| 取值 | 含义 | 置信度上限 |
+| --- | --- | --- |
+| `annotation` | 代码注解显式声明 `bizFunction` | high（需 `verified=true`） |
+| `contract_file` | 契约文件登记 | high（需 `verified=true`） |
+| `prd` | 需求文档写明 | medium |
+| `manual` | 人工指定 | medium |
+| `inferred` | A3 从命名/路径推断 | **low，且必须 `confirmation_required=true`** |
+
+#### 7.6.3 触点业务归属 `impacts[].business`
+
+已在 §7.5 的触点结构里给出。补充三个约束：
+
+1. **`biz_function_refs` 必须指向已存在的 `BIZ-NNN`**，写自由文本即 C 规则 FAIL（引用闭合，与 `rule_refs` 同级纪律）。
+2. **`knowledge_source` 决定置信度上限**：`business_graph` 可 high；`contract_registry` 封顶 medium；`code_entry_mapping`/`l0_l1` 封顶 medium 且必须登记 `business_graph_gap`；`unavailable` 只能 low 并写 `evidence_gap`。
+3. **`entry_points` 只放 ID**，不放路径字符串——路径会变，ID 不会。
+
+#### 7.6.4 业务影响汇总 `biz_impact[]`（按业务功能聚合）
+
+这是**人真正要看的那一页**：不是"17 个触点"，而是"3 个业务功能受影响，其中 1 个是资金相关"。
+
+```yaml
+biz_impact:
+  - biz_function_ref: BIZ-0012
+    biz_function_name: "订单退款"
+    impact_summary: "退款金额口径由快照改为实时汇总，精度 2→4 位"
+    impact_kind: behavior_change        # behavior_change | data_semantic | contract | permission | non_functional
+    affected_actors: [财务, 客服]        # 哪些角色会被影响
+    affected_entry_points: [ENTRY-003]
+    impact_ids: [IMPACT-007, IMPACT-008]
+    external_actor_refs: [EXT-001]
+    sensitivity_verdict: sensitive       # sensitive | insensitive | unknown（由触点六维度取最严）
+    owner: 张工
+    owner_team: trade-team
+    notify_required: true                # 是否需要通知业务方确认
+    acceptance_note: "需财务确认对账口径"   # 给 owner 的一句话：他要确认什么
+    knowledge_source: contract_registry
+    confidence: medium
+```
+
+**`acceptance_note` 是这张表的灵魂**：owner 拿到清单时第一个问题是"要我确认什么"。写"需财务确认对账口径"能让他 5 秒内进入状态；写"请确认"等于没写。
+
+**`impact_kind` 的五值决定后续动作**：
+
+| 取值 | 后续动作 |
+| --- | --- |
+| `behavior_change` | 必须有过期行为对比（§7.3 第 9 步）与回归范围 |
+| `data_semantic` | 必须查 `data_contracts[]` 的 `contract` 归属，`external` 则 RSK-13 |
+| `contract` | 必须两侧证据 + 兼容策略（C07） |
+| `permission` | 必须有权限点变更说明（RSK-06） |
+| `non_functional` | 必须有性能/容量/幂等结论（RSK-10 起算） |
+
+### 7.7 外部 actor 台账 `external_actors[]`
+
+**必须建这张表**，否则"影响多少处"这个数字一定是错的（§7.4.4）。
+
+```yaml
+external_actors:
+  - id: EXT-001
+    kind: scheduler                    # scheduler | integration | manual_dba | low_code | external_system
+    reference: "TASK_ORDER_DAILY"       # 平台任务 ID / 作业 ID / 表名 / 账号
+    platform: scheduler-center
+    target:                            # 它操作谁
+      type: api                        # api | table | topic | middle_platform
+      ref: "GET /api/order/detail"
+    direction: read                    # read | write | read_write
+    freq: "daily 02:00"
+    batch_scale: 100000                # 单次批量条数；null 表示未知
+    idempotent: false                  # ★ 决定 RSK-14 是否命中
+    owner: "李工"                       # 平台归属人
+    owner_team: integration-team
+    notify_channel: "钉钉群-集成平台告警"  # ★ 有没有通知机制，最易忽略但决定风险
+    evidence_type: configuration_proven # contract_declared | configuration_proven | runtime_proven
+    snapshot_ref: "scheduler-snapshot-2026-12-15"  # 平台清单快照 ID
+    verified: true                     # 是否已与平台快照核对
+    note: "失败重试 3 次，接口非幂等 → 重跑产生脏数据"
+```
+
+**字段纪律**：
+
+1. **`notify_channel` 不可省**。没有通知机制的消费方，坏了没人知道——它的风险与"有通知机制但坏了"不是一个量级。
+2. **`evidence_type=contract_declared` 且 `verified=false` 时，该 actor 只能挂 `potential` 触点**，不得挂 `mandatory`（§4.5.3）。
+3. **`snapshot_ref` 是外键**：门禁校验时去比对快照里是否真有这个 `reference`，路径与频率是否一致。查不到就是错，能被发现——这是"声明事实的坐标"而不是"声明事实"。
+4. **`batch_scale` 非空且 `> 10000` 时**，性能结论不得只依据在线压测数据（批量调用会放大性能问题）。
+
+### 7.8 数据契约 `data_contracts[]` 与登记门禁
+
+#### 7.8.1 数据契约格式
+
+```yaml
+data_contracts:
+  - id: DC-002
+    table: order_main
+    field: amount
+    semantic: "订单应付金额（含税）"
+    contract: external                 # internal | external —— 决定能否改语义
+    owner: trade-team
+    writers:
+      - type: app
+        ref: order-service
+      - type: external_actor
+        ref: EXT-001                   # 指向 external_actors[]，又是外键
+    readers:
+      - type: lineage
+        ref: auto
+      - type: report
+        ref: "财务对账日报"
+    reconciliation: true               # ★ 是否参与对账，决定 RSK-16
+    change_policy: "external 字段只允许新增，禁止改语义"
+    last_verified_at: 2026-12-15
+    snapshot_ref: "lineage-snapshot-2026-12-15"
+```
+
+**`contract: external` 这一行是精髓**——它把一个判断变成了一个字段。改到 `external` 字段时门禁直接拦住（RSK-13），不需要任何人临时判断"这个字段算不算对外契约"。**判断前置了，就不会在赶工期时被跳过。**
+
+#### 7.8.2 登记门禁：四个方向必须都查
+
+大多数人只做第 1 条，然后以为覆盖率 100%。
+
+| # | 校验方向 | 发现什么问题 | 严重度 |
+| --- | --- | --- | --- |
+| 1 | 代码有注解 → 平台无此任务 | 幽灵声明（任务已下线/写错 ID） | 中 |
+| 2 | **平台有任务 → 代码无注解** | **漏登记（真正的覆盖率缺口）** | **高** |
+| 3 | 注解声明的路径/方法 ≠ 平台配置 | 漂移（接口改了路径，平台没改） | 高（上线即故障） |
+| 4 | 注解声明的幂等/频率 ≠ 平台配置 | 语义漂移（配了重试 3 次但接口非幂等） | **最高（会脏数据）** |
+
+**第 2 条是整个方案的价值所在**，也最难做——要求门禁手里有平台的全量任务清单，而不是只有代码里的注解。
+
+> **门禁的参照集必须是平台全量清单，不能是代码注解集合。**
+
+#### 7.8.3 注解声明"事实的坐标"，不声明"事实"
+
+| 写法 | 门禁能校验什么 | 结果 |
+| --- | --- | --- |
+| `@Schedule` | 只能校验注解格式 | 任务下线了注解还在，静默腐烂，agent 会当真 |
+| `@ScheduleTask(taskId="TASK_ORDER_DAILY")` | 拿 taskId 去平台清单查：存在吗？路径对吗？频率对吗？ | **查不到就是错，能被发现** |
+
+```java
+@Target(ElementType.METHOD)
+@Retention(RetentionPolicy.RUNTIME)
+public @interface ScheduleTask {
+    String taskId();                        // ★ 外键，指向平台任务，必填
+    String platform() default "scheduler";  // 哪个调度平台（多平台时必要）
+    String owner();                         // ★ 谁负责，通知用，必填
+    boolean idempotent();                   // ★ 是否幂等，风险判定用，必填无默认
+    String freq() default "";               // 预期频率，与平台配置比对
+    String bizFunction() default "";        // 关联业务功能 ID（引用字典，不写自由文本）
+    String note() default "";               // 变更注意事项
+}
+```
+
+**三个 ★ 的理由**：`taskId` 没有它门禁无法校验、agent 无法引用；`owner` 影响分析的终点是"通知到人"；`idempotent` 是**白送的高价值检查**——平台配了失败重试/补跑，但接口非幂等，直接是生产事故，这个检查跟一致性无关，是纯收益。
+
+**`bizFunction` 是全套方案里成本最低的业务映射采集点**——写注解的人恰好最懂这个接口，而且他正在改这段代码。
+
+**属性数量克制**：超过 6~7 个字段没人愿意填，最后全是默认值。宁可分批加。
+
+#### 7.8.4 门禁落地的三个坑
+
+**坑 1：不要直连平台 API**。跨团队接口稳定性不在你手里，平台抖一下全公司发布被拦；权限申请周期长；每次发布几千次调用，平台侧会投诉。正确做法是**平台侧定时导出任务清单快照到元数据中心（T+1 或每小时），门禁读快照**——解耦、可回溯（能查"当时为什么判通过"）、平台抖动不影响发布。代价是快照有延迟，但一致性校验本来就不需要秒级。
+
+**坑 2：必须双向触发**。只挂在代码 CI 上会漏掉一半场景：
+
+| 变更 | 谁触发校验 |
+| --- | --- |
+| 代码改了接口路径/参数 | 代码 CI |
+| **平台侧改了任务配置** | **代码 CI 不会触发** |
+| **平台侧删了任务** | **代码 CI 不会触发** |
+| 平台新增任务但没标注解 | 平台侧事件 / 代码 CI |
+
+**代码 CI 和平台配置变更事件，都要触发同一个校验服务。** 平台侧变更的检查结果推给对应 owner（从注解的 `owner` 取）。
+
+**坑 3：不能一上线就全量阻断**。
+
+| 阶段 | 策略 | 时长 |
+| --- | --- | --- |
+| 观察期 | 只报告不阻断，产出覆盖率基线 + 存量缺口清单 | 2~4 周 |
+| 增量阻断 | **只对 diff 中新增/修改的接口阻断**，存量进豁免名单（带到期日） | 1~2 月 |
+| 全量 | 存量清理完，豁免名单清空，全量阻断 | 3 月后 |
+
+**「只卡 diff」是核心技巧**：新代码必须合规，老代码给缓冲。这样没人有理由反对，也不会阻塞紧急发布。**豁免名单必须带到期日**，否则会变成永久豁免——这是所有门禁方案的死法。
+
+### 7.9 敏感性裁决的六个维度
+
+这是"字段获取逻辑变更"特有的爆点清单。字段名、类型、签名都没变，编译器、IDE 引用查找、契约校验**全都发现不了**问题。
+
+| 变化维度 | 典型后果 | 谁会发现 |
+| --- | --- | --- |
+| **值域**（null / 空串 / 0 / 负数） | 前端展示异常、`if` 判断反转、NPE | 只能靠测试/审查 |
+| **精度 / 单位 / 四舍五入** | 金额差几分钱、对账不平 | 财务对账 |
+| **时序**（实时 → T+1、加缓存） | 列表页看到旧值、状态机错乱 | 线上投诉 |
+| **历史数据** | 老数据仍是旧口径，新旧混存 | 报表 / 数据修复 |
+| **性能**（单查 → 聚合 / N+1） | 列表页超时、慢查询 | 压测 / 监控 |
+| **幂等**（重跑语义变化） | 调度补跑产生脏数据 | 对账 / 数据修复 |
+
+**判定标准不是"有没有引用"，而是"这个消费方对值的变化敏感吗"。** 必须逐个消费方问，不能只数个数。
+
+```yaml
+sensitivity:
+  value_domain: true
+  precision: true
+  timing: false
+  historical_data: true
+  performance: true
+  idempotency: true
+  verdict: sensitive                  # sensitive | insensitive | unknown
+  insensitive_reason:                 # 每个 false 的维度必须有理由，留空等于漏检（C21）
+    timing: "该消费方每次调用都实时查库，未走缓存"
+  reason: "精度 2→4 位，参与对账"
+```
+
+**`insensitive_reason` 是这条规则的牙齿**：允许判"不敏感"，但必须写清为什么。**留空等于漏检**——因为"没想"和"想过认为不敏感"在产物上必须可区分，否则 C21 无法判定，评审也无法追问。
+
+### 7.10 未建模影响源的显式暴露 `unmodeled[]`
+
+**盲区不可消灭，只能可见。** 这套方案有四类补不齐的影响源，必须显式登记，而不是假装分析过了：
+
+| 类别 | 为什么补不齐 |
+| --- | --- |
+| **人工 DBA 操作**（临时改数、紧急修数据） | 无记录、无账号规范、随时发生 |
+| **临时脚本 / 野生作业** | 不在任何平台注册，跑完就丢 |
+| **未登记的野生消费方** | 网关日志能看到它调用，但没人知道它属于谁 |
+| **纯口头约定的外部依赖** | 没有载体，只有"当时说好的" |
+
+**做法**：把它们做成**固定检查清单**，每次变更强制过一遍，而不是试图让模型判断。**清单化比智能化更可靠。**
+
+```yaml
+unmodeled:
+  - id: UM-001
+    kind: unregistered_writer           # unregistered_writer | unregistered_consumer | manual_dba | wild_script | oral_agreement | unmodeled_business
+    what: "binlog 显示账号 dw_etl_03 近 30 天对 order_main.amount 有 1200 次 UPDATE"
+    why_unavailable: "该账号未登记在外部 actor 台账，归属团队未知"
+    impact_if_wrong: "若它写的是快照值，本次改实时汇总会造成两套口径同时写"
+    how_to_clarify: "DBA 提供账号归属；或临时回收该账号写权限观察影响"
+    owner: 待定
+```
+
+#### 输出必须常驻的一行（`ART-31` 视图首屏 + G2 审批页）
+
+```
+未建模/未确认的影响源：3 个
+  依据：binlog 发现 3 个未登记写入账号；网关日志发现 2 个未登记调用方
+```
+
+**这行字比多找回 5 个影响点重要得多。** 它让评审的人知道该追问什么，而不是被一份看起来完整的清单骗过去。
+
+**`unmodeled[]` 允许为空数组，但不允许缺字段**（C24）。"没有未建模影响源"是一个需要被证明的结论，不是默认状态——空数组意味着"查过四个类别，都没有"，这必须在 `unmodeled_check` 里留痕：
+
+```yaml
+unmodeled_check:
+  manual_dba: {checked: true, source: "DBA 账号清单", hit: false}
+  wild_script: {checked: true, source: "crontab 全量扫描", hit: false}
+  unregistered_consumer: {checked: true, source: "网关日志近 30 天", hit: true, ref: UM-001}
+  oral_agreement: {checked: true, source: "业务方访谈", hit: false}
+```
+
+### 7.11 按 owner 汇总与分发 `owner_rollup[]`
+
+同一个 owner 名下 5 个影响点，对他来说是一件事，不是清单里的 5 行。
+
+```yaml
+owner_rollup:
+  - owner: 张工
+    owner_team: trade-team
+    impact_ids: [IMPACT-007, IMPACT-008, IMPACT-011]
+    biz_function_refs: [BIZ-0012]
+    external_actor_refs: [EXT-001]
+    summary: "退款金额口径变更，3 处代码 + 1 个调度消费方需同步"
+    action_required: "确认对账口径；确认调度任务是否需改批量策略"
+    risk: HIGH
+    deadline: 2026-12-20
+  - owner: 李工
+    owner_team: integration-team
+    impact_ids: []
+    external_actor_refs: [EXT-001]
+    summary: "调度任务 TASK_ORDER_DAILY 消费 GET /api/order/detail"
+    action_required: "确认任务是否需要停跑或改路径"
+    risk: HIGH
+    deadline: 2026-12-20
+```
+
+**两条纪律**：
+
+1. **`owner` 必须能落到真实的人**。落不到人（如"集成平台团队"）时，`owner` 填团队负责人姓名，`owner_team` 填团队——**不得只填团队**，否则分发时无人接收。
+2. **`impact_ids` 可以为空**，只要 `external_actor_refs` 非空。外部平台 owner 名下可能一个代码触点都没有，但他确实是受影响方——这正是双中枢模型要解决的问题。
+
+### 7.12 风险与阻断
 
 - 风险等级一律由 §4.4 的 RSK 规则算出，**不允许 A3 自评**。
 - 出现 `BLOCKER` 时：**仍然进入 G2**，但在 `gateSignals.blocker > 0`，G2 必须逐条给出处置（`accepted` / `fixed` / `rejected`）。**不得因为"有 BLOCKER"就不让进 G2**——V3 正是这么写的，结果高风险 US 卡死在 A2/A3 之间（F-02）。
 
-### 7.6 冲突检测
+### 7.13 冲突检测
 
 | 冲突类型 | 检测方式 | 处置 |
 | --- | --- | --- |
@@ -1255,13 +1844,13 @@ impacts:
 | `cross_us`（跨 US） | 读 `portfolio.yaml` 的 `claims[]`（含 `PROVISIONAL`）+ `depends_on`/`conflicts_with` | 记 `CONFLICT`，C16 校验 |
 | `contract`（契约生产/消费双方） | `api_contracts` + `message_consumers` | 两侧证据都要 |
 
-### 7.7 G2 门禁
+### 7.14 G2 门禁
 
 **审批对象**：`ART-30`（影响包）——它同时是影响分析、证据清单与缺口的唯一事实源。人读时可先 `--render ART-31`。
 
 > **修正仓库 D18**：仓库 G2 只批 `ART-31/32`（Markdown + 证据清单），漏了机器消费的 `ART-30`。精简后这个问题**从结构上消失**：三类内容本来就是同一份文件，批 `ART-30` 即等于全批。
 
-**四条阻断项**：
+**九条阻断项**（`G2-B01`~`B04` 为原四条，`B05`~`B09` 为业务与外部侧新增）：
 
 | ID | 阻断项 |
 | --- | --- |
@@ -1269,15 +1858,23 @@ impacts:
 | `G2-B02` | `BLOCKER` / `HIGH` 且 `evidence_gap` 非空，未补证也未记入 `accepted_gaps` |
 | `G2-B03` | `mandatory` 无有效证据 |
 | `G2-B04` | 高风险缺口未处理 |
+| **`G2-B05`** | **存在无 `owner` 的影响点**（C21/§7.5；owner 触达率 M16 < 1.00 时触发） |
+| **`G2-B06`** | **`change_semantics` 缺失**：入口 B（人工语义单）的变更没有变/不变清单与六维度预判 |
+| **`G2-B07`** | **`unmodeled[]` 未暴露**：存在 binlog/网关日志观测到的未登记写入方或调用方，但 `unmodeled[]` 为空且 `unmodeled_check` 无对应留痕（C24） |
+| **`G2-B08`** | **`contract=external` 字段语义改变未处置**（RSK-13 命中且无 `add_only` 替代方案或无人工 `semantic_change_waiver`） |
+| **`G2-B09`** | **`external_actors[]` 中 `verified=false` 的 actor 挂了 `mandatory` 触点**（§4.5.3 的证据底线） |
 
-**必须确认的六项**：
+**必须确认的九项**：
 
-1. 影响面是否完整（对照 §7.3 七步逐项核对）
-2. 风险分级是否合理（对照 RSK 命中）
+1. 影响面是否完整（对照 §7.3 十步逐项核对）
+2. 风险分级是否合理（对照 RSK 命中，含 RSK-13~16）
 3. `mandatory` 是否都是真必改
 4. `potential` 是否已明确"不改"的理由
 5. 证据缺口是否接受
 6. 跨 US 冲突如何排期
+7. **业务影响汇总 `biz_impact[]` 是否覆盖了所有受影响业务功能**，且每个 `acceptance_note` 都写清了"要他确认什么"
+8. **外部 actor 是否已逐条与平台快照核对**（`verified` 是否为真；未核对的清单是什么）
+9. **未建模影响源是否已逐类过检查清单**（`unmodeled_check` 四类是否都有 `checked: true`）
 
 **`accepted_gaps` 的写法**：
 
@@ -1292,14 +1889,40 @@ accepted_gaps:
 
 **没有 `mitigation` 的 `accepted_gaps` 无效**——接受缺口不等于不管理缺口。
 
-### 7.8 A3 的退出条件
+### 7.15 A3 的退出条件
 
 - [ ] `ART-30/31/32` 存在
-- [ ] C03、C04（post_gate）通过
+- [ ] C03、C04（post_gate）、**C21、C22、C23、C24** 通过
 - [ ] 每个 `mandatory` 有证据、有 `rule_refs`/`acceptance_refs`
 - [ ] 风险等级全部由 RSK 规则给出，`risk_rule_hits` 只含 `RSK-NN`
 - [ ] 冲突已登记
 - [ ] `evidence_gaps[]` 每条有四要素
+- [ ] 每个 `mandatory` 触点有 `owner`、有 `business.biz_function_refs`（指向存在的 `BIZ-NNN`）、有完整的 `sensitivity` 六维度
+- [ ] `biz_impact[]` 覆盖所有受影响业务功能，每条有 `acceptance_note`
+- [ ] `external_actors[]` 每条有 `notify_channel`；`verified=true` 的有 `snapshot_ref`
+- [ ] `unmodeled[]` 存在（可空），且 `unmodeled_check` 四类均已 `checked: true`
+- [ ] `owner_rollup[]` 已生成，`owner` 全部落到真实姓名
+
+### 7.16 落地顺序（先建连接，再拿数据）
+
+| 阶段 | 做什么 | 验收 | 依赖 |
+| --- | --- | --- | --- |
+| **第 1 周** | 元数据可获取性调研：血缘是否字段级？服务目录登记率？外部写入方采得到吗？ | **§16.2 的三个数字** | 无 |
+| **第 2 周** | 统计数据访问方式分布（MyBatis XML / JPA / JdbcTemplate / 自研） | 决定映射边技术路线 | 无 |
+| **第 3–6 周** | 打通**接口↔表映射边**（静态分析，按发布增量） | M13 ≥ 0.80 | 第 2 周结论 |
+| **第 7–10 周** | **缝合双中枢**，产出统一影响子图（先覆盖 1–2 个核心域） | 跑通一个真实变更 | 第 3–6 周 |
+| **第 11–14 周** | 加调度/集成平台 + binlog，补 `external_actors[]` 与 `unmodeled[]` | 三类场景全覆盖，M14 ≥ 0.90 | 平台快照可得 |
+| **第 15 周起** | 语义变更单入口 + 注解门禁 + owner 分发闭环 | 有人真的用它做评审 | 前四周 |
+
+**顺序理由：先做接口↔表映射，不要先做平台对接。** 平台对接是"拿数据"，接口↔表是"建连接"。数据拿到了但连不起来，等于零；连接建好了，哪怕先手工导两份 Excel，也能立刻产出有价值的结果。而且这一步完全在自己掌控范围内，不用跨团队审批。
+
+**为什么不要一次上六个源**：两个源能跑通闭环（变更 → 召回 → 带 owner 的清单 → 人工确认），就已经比现在强很多；六个源并行做，半年后一个都没上线。
+
+**与代码实现的对应顺序**（补 `.cac` 时的最小改动集）：
+1. `constants.mjs`：`A3_DIMENSIONS` 加 D5、`A3_HORIZONTAL_KINDS` 加 `external`、`EVIDENCE_TYPES` 加 `contract_declared`、`RSK_RULES` 加 13~16、`CHECKS` 加 C21~C24。
+2. `checks.mjs`：实现 C21~C24 四条断言（都是字段存在性/非空/引用闭合，属强度 A）。
+3. 门禁层：`gates.mjs` 的 G2 阻断项加 `B05`~`B09`。
+4. 最后才动 `A3_DIMENSIONS` 的派发逻辑（WF2 的波次）——**前三步不做，第四条也无意义**。
 
 ---
 
@@ -1537,7 +2160,7 @@ A5 是**唯一**能对前四阶段说"不"的角色，它必须独立。
 | 层 | 检查什么 | 失败必须给什么 |
 | --- | --- | --- |
 | **L1 需求覆盖** | 规则→设计映射、AC→测试映射、范围是否被扩大、推断是否被当已确认 | 具体的 `R-NNN` / `AC-NNN` 编号 |
-| **L2 影响覆盖** | 调用方、数据、消息、Job、配置权限、租户六类是否都查了 | `file:line` 或 `graph:<node>`，**仅凭命名猜测不算** |
+| **L2 影响覆盖** | 调用方、数据、消息、Job、配置权限、租户、**外部 actor** 七类是否都查了；双中枢两侧是否都锚定 | `file:line` 或 `graph:<node>`，**仅凭命名猜测不算** |
 | **L3 设计正确性** | 分层、事务边界、幂等、竞态、异常、复杂度 | 具体代码位置与问题描述 |
 | **L4 数据与契约** | DDL 可逆、大表锁、回填可重入、API 兼容、MQ 兼容、缓存一致、迁移回滚成对 | 契约对照（改前/改后） |
 | **L5 SaaS 与检查项** | 复核 A4 的检查项结论，查漏项与虚假 `not_applicable` | 检查项 ID + 理由 |
@@ -1671,7 +2294,7 @@ A5 只提交修订指令，不自行启动返工；A0 只负责跨 Workflow 交�
 
 **审批对象**：`ART-30`（影响包，内含证据清单与缺口）。
 
-**四条阻断项**（§7.7 已列）。
+**九条阻断项**（§7.14 已列）。
 
 **`BLOCKER` 的处置规则（修正 V3 F-02 的死锁）**：
 
@@ -1687,7 +2310,7 @@ A5 只提交修订指令，不自行启动返工；A0 只负责跨 Workflow 交�
 
 `BLOCKER` 的三选一处置：`accepted`（带 `mitigation`）/ `fixed`（补证据或改方案）/ `rejected`（判定为误报，需说明为什么 RSK 规则命中但实际不成立）。
 
-**必须确认的六项**：见 §7.7。
+**必须确认的九项**：见 §7.14。
 
 **通过后**：写 `approvals.G2`，迁 `A4_RUNNING`。**退回**：`A3_RUNNING`。
 
@@ -1774,7 +2397,7 @@ approvals:
 | ART-04 | 批次清单 | 人/A0 | A1–A5 | 批次依赖与冲突（仅批次模式） | `00-workflow/` |
 | ART-10 | 需求快照包 | A1 | A2 / G1 | 快照、内容块、附件、**后端范围**、缺口 | `01-source/` |
 | ART-20 | 结构化需求包 | A2 | A3 / G1 | 规则、AC、**决策记录**、待定项、冲突 | `02-requirement/` |
-| ART-30 | 影响包 | A3 | A4 / G2 | 触点、**证据清单**、缺口、冲突 | `03-impact/` |
+| ART-30 | 影响包 | A3 | A4 / G2 | 触点、**证据清单**、缺口、冲突、**变更语义单**、**业务功能字典与映射**、**业务影响汇总**、**外部 actor 台账**、**数据契约**、**接口↔表映射边**、**未建模源**、**owner 汇总** | `03-impact/` |
 | ART-40 | 设计包 | A4 | A5 / G3 | 设计项、**ADR**、**文件清单**、迁移回滚、检查项 | `04-design/` |
 | ART-43 | 覆盖矩阵 | WF2 校验适配器机械生成；A4 只提供 `note` | A5 / G3 | 需求→设计→文件的落点 | `04-design/` |
 | ART-50 | 评审报告 | A5 | G3 / 回流 | 结论、问题、条件、独立检索、**修订指令** | `05-review/` |
@@ -2115,11 +2738,12 @@ docs/awf/US-2026-001/
 ├── 03-impact/
 │   ├── impact-package.yaml             # ART-30（事实源，含 impacts[].evidence[]）
 │   ├── impact-analysis.md              # ART-31 视图（可缺）
-│   └── shards/                         # A3 四维度分片（D1/D2/D3/D4）
-│       ├── D1.yaml                     # 业务影响；D2/D3/D4 的必读输入
+│   └── shards/                         # A3 五维度分片（D1/D2/D3/D4/D5）
+│       ├── D1.yaml                     # 业务影响；D2–D5 的必读输入
 │       ├── D2.yaml                     # 代码影响
 │       ├── D3.yaml                     # 数据与接口影响
-│       └── D4.yaml                     # 非功能及运行影响
+│       ├── D4.yaml                     # 非功能及运行影响
+│       └── D5.yaml                     # 外部依赖影响（调度/集成/人工 DBA/野生作业）
 ├── 04-design/
 │   ├── technical-design-package.yaml   # ART-40（事实源，含 adrs[] 与 file_changes[]）
 │   ├── technical-design.md             # ART-41 视图（可缺）
@@ -2133,7 +2757,7 @@ docs/awf/US-2026-001/
     └── DISPUTE.md                      # 争议报告（仅 BLOCKED 时）
 ```
 
-### 14.2 完成判定（DoD，15 项）
+### 14.2 完成判定（DoD，18 项）
 
 | # | 条件 | 校验方 |
 | --- | --- | --- |
@@ -2152,8 +2776,14 @@ docs/awf/US-2026-001/
 | 13 | 影响完整：每个 `mandatory` 有 ≥1 有效证据；C03 通过 | WF2 校验适配器 + A5 独立复核 |
 | 14 | 设计完整：C05 两段（design + file）通过；C06 全覆盖 | WF2 校验适配器 + A5 独立复核 |
 | 15 | 契约与迁移：C07、C20 通过；`compatibility.deviations` 全部有 `waiver_ref` | WF2 校验适配器 + A5 + 架构师 |
+| 16 | **业务侧完整**：每个 `mandatory` 有 `owner` 与 `biz_function_refs`；`biz_impact[]` 覆盖全部受影响业务功能；C21 通过 | WF2 校验适配器 + A5 |
+| 17 | **外部侧完整**：`external_actors[]` 逐条有 `notify_channel` 且与平台快照核对；C22、C23 通过 | WF2 校验适配器 + A5 |
+| 18 | **盲区已暴露**：`unmodeled_check` 四类均已检查；`ART-31` 首屏与 G2 审批页渲染了"未建模/未确认的影响源：N 个"；C24 通过 | WF2 校验适配器 + A5 |
 
-**附加一条非 DoD 但重要的检查**：`ART-43` 的 `Missing` 行必须每条有 `note`，且 G3 的 `notes` 里明确提到“已知 N 处未覆盖，已接受”。
+**附加两条非 DoD 但重要的检查**：
+
+1. `ART-43` 的 `Missing` 行必须每条有 `note`，且 G3 的 `notes` 里明确提到"已知 N 处未覆盖，已接受"。
+2. `unmodeled[]` 非空时，G3 的 `notes` 必须明确提到"已知 N 个未建模影响源，已接受"，并写清各自的 `how_to_clarify` 是否有人跟进。**盲区可以接受，但不能被忘记。**
 
 ### 14.3 A0 最终交付
 
@@ -2163,6 +2793,8 @@ A0 是唯一的正式交付入口。WF2 返回 `READY_FOR_DELIVERY` 后，A0 只
 | --- | --- | --- |
 | 需求基线 | 后端范围、规则、AC、已确认决策和未决事项 | WF1 冻结版本 + G1 |
 | 影响与风险 | 触点、证据、风险等级、接受的缺口及缓解措施 | WF2 的 A3 + G2 |
+| 业务与外部影响 | 业务功能影响汇总、外部 actor 台账、数据契约、按 owner 的分发清单 | WF2 的 A3（`biz_impact[]` / `external_actors[]` / `owner_rollup[]`）+ G2 |
+| 未建模影响源 | `unmodeled[]` 与四类检查留痕，含每条的澄清路径与责任人 | WF2 的 A3 + G2 |
 | 技术设计 | 技术设计正文、ADR、文件清单、迁移/兼容/回滚 | WF2 的 A4 |
 | 覆盖与评审 | ART-43、A5 结论、条件关闭记录、已知限制 | Workflow 校验适配器 + A5 |
 | 审批与交付摘要 | G1/G2/G3、版本、frozen_at、交付说明 | A0 的流程记录与汇总 |
@@ -2202,6 +2834,11 @@ A0 是唯一的正式交付入口。WF2 返回 `READY_FOR_DELIVERY` 后，A0 只
 | 可追溯 | 任取 1 条规则，能查到文件清单 | 手工抽查 |
 | 可恢复 | 制造 1 次 `BLOCKED`，A0 按 `return_to` 恢复到正确 Workflow | 演练 |
 | 版本不覆盖 | 任意 bundle 的历史版本可查 | 查 git |
+| **双中枢连通** | 任取 1 个变更字段，能从接口走到下游表，也能从表走回接口消费方 | 跑通 1 个真实变更（§7.4.1） |
+| **外部 actor 可见** | 故意留 1 个未登记的 binlog 写入账号，输出必须报出"未建模影响源：1 个" | 负例测试（C24） |
+| **登记门禁四方向** | 造 4 个负例（幽灵声明/漏登记/路径漂移/幂等漂移），门禁必须逐条报出 | 负例测试（§7.8.2） |
+| **敏感性可追问** | 任取 1 个 `insensitive` 判定，能读到 `insensitive_reason` 并被人复核 | 手工抽查（C21） |
+| **owner 可分发** | 任取 1 个 owner，能看到他名下全部影响点与"要他确认什么" | 手工抽查（`owner_rollup[]`） |
 
 ### 15.2 指标采集点
 
@@ -2218,13 +2855,17 @@ A0 是唯一的正式交付入口。WF2 返回 `READY_FOR_DELIVERY` 后，A0 只
 | M9/M10 | 回归集 | 二期 | 平台工程师 |
 | M11 | 抽检 | 三期 | 技术负责人 |
 | M12 交付周期 | `ART-00` 时间戳 | 每月 | 技术负责人 |
+| M13 接口↔表映射覆盖率 | `ART-30.interface_table_edges[]` 复算 | 每 US | A3 |
+| M14 外部 actor 登记率 | `ART-30.external_actors[]` 与 binlog/网关日志对账 | 每 US | A3 |
+| M15 未建模影响源可见性 | `ART-30.unmodeled[]` 抽检 | 每 US | A5 |
+| M16 owner 触达率 | `ART-30.impacts[]` 中 `owner` 非空占比 | 每 US | WF2 校验适配器 |
 
 ### 15.3 指标与阶段闸门的关系
 
 | 阶段 | 哪些指标参与闸门 | 哪些只看不判 |
 | --- | --- | --- |
-| 一期 | M1, M2, M3, M4, M8（都是"产物自洽"类） | M5, M6, M7, M12（观察值） |
-| 二期 | + M9, M10 | M11 |
+| 一期 | M1, M2, M3, M4, M8, **M16**（都是"产物自洽"类） | M5, M6, M7, M12, **M15**（观察值） |
+| 二期 | + M9, M10, **M13, M14** | M11 |
 | 三期 | + M11 | — |
 
 **规则**：**指标只有在采集点存在之后才能进闸门**。V3 在一期就把 M9/M10/M11 当成功标准，而 gold set 与语义校验器都不存在，等于给了一个测不出来也没人负责的数。
@@ -2252,8 +2893,26 @@ A0 是唯一的正式交付入口。WF2 返回 `READY_FOR_DELIVERY` 后，A0 只
 | D-13 | 未建设的校验与运行时必须显式标缺口 | 不把规划能力写成当前已具备能力 | 让 A0 临时代替适配器或运行时取证：能力与职责均失真 |
 | D-14 | 覆盖矩阵由 WF2 适配器机械生成/复算，A5 独立语义复核 | 编排只算引用，设计负责专业内容，评审独立判断 | A4 自述覆盖，或 Workflow 推断专业覆盖：责任错位 |
 | D-15 | WF1/WF2 通过 A0 显式交接，禁止嵌套和 Subagent 互相派发 | 支持需求返工且不破坏全局流程唯一性 | WF2 内直接调 WF1，或 A5 直接派 A2：全局流程失控 |
+| D-16 | **A3 采用接口 + 数据双中枢**，新增第 3 类边「接口↔表.字段」为必建 | 调度平台/平台直写表/中间平台传输三类场景全部不走接口，单中枢必然漏 | 只建接口契约：三类外部场景静默漏掉，且分析输出看起来很完整 |
+| D-17 | **新增 D5 外部依赖维度**，`external` 横向类别归 D5 独占 | 这三类 actor 既不在代码仓库也不走接口，混进 D2/D3 会宣称"能查到" | 并进 `api` 类：等于把盲区伪装成已覆盖 |
+| D-18 | **变更入口双入口**，`change_semantics` 写入 ART-20 扩展段 | 字段获取逻辑变更无任何平台事件，是唯一必须人工发起的一类 | 只等平台事件：逻辑类变更全裸奔，连分析都不会启动 |
+| D-19 | **六维度敏感性逐消费方裁决**，`false` 必须写 `insensitive_reason` | 判定标准不是"有没有引用"，而是"对值变化敏感吗"；留空等于漏检 | 只数引用个数：漏掉值域/精度/时序这类无引用变化的影响 |
+| D-20 | **外部 actor 台账独立成表**，`notify_channel` 必填 | 没有这张表，"影响多少处"这个数字一定是错的 | 只列代码触点：漏掉每天凌晨跑的调度任务，一周后才在对账时发现 |
+| D-21 | **登记门禁的分母来自平台快照**，注解只声明"事实的坐标" | 分母用代码注解时，登记率 20% 也能全部通过 | 注解写成断言：门禁只校验格式，登记腐烂无人知 |
+| D-22 | **`contract_declared` 证据不得单独支撑 mandatory** | 它是"自己声明自己"，必须与平台清单核对配对 | 允许单独成立：幽灵声明（方向 1）永远发现不了 |
+| D-23 | **未建模影响源必须显式暴露**（`unmodeled[]` + 四类检查留痕） | 盲区不可消灭，只能可见；清单化比智能化可靠 | 假装分析完整：评审被"看起来很完整的清单"骗过去 |
 
+### 16.2 待确认的三个前提（答案决定方案形态）
 
+这三条不确认，§7.4 的边与 §7.7/§7.8 的登记表就只能按最坏情况设计。**建议动手前先问清。**
+
+| # | 问题 | 影响什么 | 若答案是"最坏情况" |
+| --- | --- | --- | --- |
+| 1 | **血缘平台对 OLTP 库是字段级还是表级？** | 决定"改一个字段"能不能收敛到字段（§7.4.3 第 2 类边） | 只能给到"表"，字段级靠人工下钻；`data_contracts[].field` 的 `readers` 全部标 `needs_runtime_confirm` |
+| 2 | **服务目录的消费方登记率大概多少？** | 决定接口侧是否必须靠网关日志兜底（§7.4.3 第 1 类边） | 低于 50% 时，`external_actors[]` 的 `verified` 普遍为假，M14 无法达标，方案要相应下调对"已登记消费方"的依赖 |
+| 3 | **数据访问方式分布如何？MyBatis XML 动态 SQL 占比多少？** | 决定「接口↔表」映射边能覆盖多少（M13） | 若 MyBatis XML 占大头且大量用动态 SQL，纯静态解析准确率会是长期难题，必须**静态解析 + 运行时 SQL 采样**双保险 |
+
+**这三条的共同点**：它们都是"外部能力现状"，A3 无法自行判断，也不能靠加强模型能力绕过。**先把这三个数字拿到，再决定 §7.4 的四类边各自投入多少。**
 
 ---
 
@@ -2272,18 +2931,32 @@ A0 是唯一的正式交付入口。WF2 返回 `READY_FOR_DELIVERY` 后，A0 只
 - **WF1**：A1 取 → A2 清 → A0 组织澄清/G1 → 冻结需求基线。
 - **WF2**：A3 查 → G2 → A4 设 → A5 评 → G3 → A0 交付；设计/影响问题由 WF2 定向返工，需求问题经 A0 回 WF1。
 
-**四条铁律**：
+**七条铁律**：
 1. 没有证据不许说“没影响”（写 `evidence_gap`）。
 2. 人没明确决定不算通过（A0 只记录真实审批，不能代批）。
 3. 图里的接口字段不许丢（C13）。
 4. 专业结论、机械校验、人工批准三者不可互相替代。
+5. **双中枢**：影响面必须同时从接口和表.字段锚定（P10）。
+6. **双入口**：字段获取逻辑变更只能由语义变更单发起（P11）。
+7. **盲区必须可见**：`unmodeled[]` 非空时，输出首屏必须有"未建模/未确认的影响源：N 个"（P12 / §7.10）。
 
-**五个最容易出错的地方**：
+**七个最容易出错的地方**：
 - A0 顺手写规则/设计 → 转交对应专业 Subagent。
 - Workflow 合并语义冲突 → 只检测和收集，交同角色汇总实例。
 - 图片整图判前端 → 图内后端信号必须单独成块。
 - 把代码现状写成需求 → `existing` 只能配 `behavior_change: NO`。
 - A5 复用 A3 的检索 → 必须自己检索 ≥10 次。
+- **只查接口不查表** → 调度平台、平台直写表、中间平台传输三类必漏（§7.4.4）。
+- **把"不敏感"当默认值** → 每个 `false` 必须有 `insensitive_reason`，留空等于漏检（C21）。
+
+**A3 产物的四张表（缺一张就交不出影响面）**：
+
+| 表 | 回答什么 | 对应 C 规则 |
+| --- | --- | --- |
+| `impacts[]` | 改哪里、谁负责、什么证据 | C03、C05、C21 |
+| `biz_impact[]` | 哪个业务功能受影响、要 owner 确认什么 | C21、C24 |
+| `external_actors[]` | 哪些平台在读写、有没有通知机制 | C22 |
+| `unmodeled[]` | 哪些影响源根本查不到 | C24 |
 
 **遇到问题怎么办**：
 - 卡住 → Workflow 停点，A0 组织补料或裁决，记录 `BLOCKED + return_to`。
