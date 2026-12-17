@@ -1,5 +1,5 @@
 /**
- * C01–C20 规则引擎。
+ * C01–C29 规则引擎（C18 已退役，编号保留不复用）。
  *
  * 这是工作流的「确定性校验适配器」：只做存在性、集合包含、相等比较、ID 引用闭合
  * 这一类机械判定。它不做任何语义推理，也不批准任何事。
@@ -13,9 +13,10 @@
  * 真正需要语义判断的子项单独抛出进 pendingHuman，不在这里伪装成通过。
  */
 
-import { existsNonEmpty, readYaml } from './artifacts.mjs'
+import { approvalHashOf, existsNonEmpty, freezeHashOfPath, readYaml, specSetHashOf } from './artifacts.mjs'
 import { asArray, asObject, isNonEmptyString } from './util.mjs'
 import { BATCH_SWEEP, LOAD_BY_STAGE, STAGE_PRE_GATE, TRANSITION_SWEEP } from './constants.mjs'
+import { collectQuestions } from './questions.mjs'
 import {
   ARTIFACTS,
   A3_ANALYSIS_MODES,
@@ -48,6 +49,19 @@ import {
   RULE_SOURCE_TYPES,
   BLOCK_SCOPE,
   A5_MIN_INDEPENDENT_QUERIES,
+  AC_LEVELS,
+  ASSERTION_KINDS,
+  CONTRACT_KINDS,
+  DISPATCH_BUDGET,
+  DISPATCH_BUDGET_PER_US,
+  DISPATCH_PURPOSES,
+  DISPATCH_ROLES,
+  EXTERNAL_ACTOR_KINDS,
+  FILE_CHANGE_KINDS,
+  SENSITIVITY_DIMENSIONS,
+  SENSITIVITY_VERDICTS,
+  UNMODELED_CHECK_KINDS,
+  UNMODELED_KINDS,
 } from './constants.mjs'
 
 /** 单条检查结果：{ id, passed, strength, vacuous?, failures[], pendingHuman[], evidence? } */
@@ -145,6 +159,11 @@ export function checkC13(art) {
     if ((scope === 'frontend' || scope === 'out_of_scope') && !excludedIds.has(blk.id)) {
       failures.push(`${id} scope=${scope} 但未在 excluded[] 给出理由`)
     }
+    if (scope === 'unknown') {
+      const gapIds = asArray(src.gaps).map((g) => g.id)
+      const linked = asArray(blk.gap_ids).some((g) => gapIds.includes(g)) || asArray(src.gaps).some((g) => g.block_id === blk.id)
+      if (!linked) failures.push(`${id} scope=unknown 但没有任何 GAP 登记：判不了的块必须有缺口并渲染进 ART-26`)
+    }
   }
 
   for (const ex of excluded) {
@@ -229,10 +248,6 @@ export function checkC14(art, { usRoot = '' } = {}) {
       const hasGap = asArray(asset.gap_ids).some((g) => gapIds.has(g))
       if (!hasGap) failures.push(`${id} parse_status=${asset.parse_status} 但未在 gaps[] 登记对应缺口`)
     }
-    if (asset.confidence === 'low') {
-      // low 的识读卡不得被 A2 直接当 explicit 来源 —— 机械只能标记，由 A2/A5 遵守。
-      failures.push(`${id} confidence=low：其内容不得被 A2 直接作为 explicit 来源，只能作 inferred 且 confirmation_required=true`)
-    }
   }
 
   return result('C14', { passed: failures.length === 0, failures, vacuous: assets.length === 0 })
@@ -244,15 +259,17 @@ export function checkC14(art, { usRoot = '' } = {}) {
 export function checkC01(art) {
   const req = art['ART-20']
   if (!req) return result('C01', { passed: false, failures: ['ART-20 缺失'] })
+  const acDoc = art['ART-25']
+  if (!acDoc) return result('C01', { passed: false, failures: ['ART-25 缺失：AC 已独立成验收标准包'] })
   const rules = asArray(req.rules)
-  const acs = asArray(req.acceptance_criteria)
+  const acs = asArray(acDoc.acceptance_criteria)
   if (rules.length === 0) return result('C01', { passed: true, vacuous: true })
   const covered = new Set()
   for (const ac of acs) for (const id of asArray(ac.rule_ids)) covered.add(id)
   const failures = []
   for (const rule of rules) {
     if (rule.decision_status === 'rejected') continue
-    if (!covered.has(rule.id)) failures.push(`${rule.id} 没有被任何 acceptance_criteria[].rule_ids 覆盖`)
+    if (!covered.has(rule.id)) failures.push(`${rule.id} 没有被任何 ART-25 acceptance_criteria[].rule_ids 覆盖`)
   }
   return result('C01', { passed: failures.length === 0, failures, evidence: { rules: rules.length, acs: acs.length } })
 }
@@ -327,8 +344,9 @@ export function checkC03(art) {
   const imp = art['ART-30']
   if (!imp) return result('C03', { passed: false, failures: ['ART-30 缺失'] })
   const req = art['ART-20']
+  const acDoc = art['ART-25']
   const ruleIds = new Set(asArray(asObject(req).rules).map((r) => r.id))
-  const acIds = new Set(asArray(asObject(req).acceptance_criteria).map((a) => a.id))
+  const acIds = new Set(asArray(asObject(acDoc).acceptance_criteria).map((a) => a.id))
   const impacts = asArray(imp.impacts)
   if (impacts.length === 0) return result('C03', { passed: true, vacuous: true })
   const failures = []
@@ -379,10 +397,18 @@ export function checkA3Evidence(art) {
           }
           continue
         }
+        if (field === 'verified') {
+          if (typeof ev.verified !== 'boolean') failures.push(`${impact.id}.evidence[${i}] type=contract_declared 缺布尔字段 verified`)
+          continue
+        }
         if (!isNonEmptyString(ev[field])) failures.push(`${impact.id}.evidence[${i}] type=${ev.type} 缺必填字段 ${field}`)
       }
+      if (ev.type === 'contract_declared') {
+        const paired = evidence.some((other) => other.type === 'configuration_proven')
+        if (!paired) failures.push(`${impact.id}.evidence[${i}] type=contract_declared 必须与 configuration_proven 配对才能支撑结论：声明自己不等于平台核对`)
+      }
       if (ev.type === 'graph_proven') {
-        pendingHuman.push(`${impact.id} 的 graph_proven 必须已被静态代码复核过（分析七步的第 3 步）：${ev.reference ?? ''}`)
+        pendingHuman.push(`${impact.id} 的 graph_proven 必须已被静态代码复核过（分析十步的第 4 步）：${ev.reference ?? ''}`)
       }
       if (ev.type === 'heuristic' && !isNonEmptyString(ev.inference_chain)) {
         failures.push(`${impact.id} 的 heuristic 必须写推断链，缺一步即无效`)
@@ -451,7 +477,7 @@ export function riskFromHits(hits) {
   return order[best]
 }
 
-/** 分析七步的第 3 步（静态复核）不可跳过；检索模式降级必须登记。 */
+/** 分析十步的第 4 步（静态复核）不可跳过；检索模式降级必须登记。 */
 export function checkA3Retrieval(art) {
   const imp = art['ART-30']
   if (!imp) return { id: 'A3-RETRIEVAL', passed: false, failures: ['ART-30 缺失'] }
@@ -470,13 +496,13 @@ export function checkA3Retrieval(art) {
   // 键集合来自 constants.mjs（唯一事实源），不在此处另列一份
   for (const step of A3_STEP_KEYS) {
     if (!isNonEmptyString(stats[step]) && stats[step] !== true) {
-      failures.push(`retrieval.stats.${step} 未记录：七步顺序不可颠倒、不可跳过`)
+      failures.push(`retrieval.stats.${step} 未记录：分析十步顺序不可颠倒、不可跳过`)
     }
   }
-  // 横向六类检查：防漏，历史事故高发区
+  // 横向七类检查：防漏，历史事故高发区
   const horizontal = asObject(stats.horizontal)
   for (const kind of A3_HORIZONTAL_KINDS) {
-    if (horizontal[kind] === undefined) failures.push(`retrieval.stats.horizontal.${kind} 未记录：六类横向检查必须逐项留痕`)
+    if (horizontal[kind] === undefined) failures.push(`retrieval.stats.horizontal.${kind} 未记录：七类横向检查必须逐项留痕（含 external）`)
   }
   return { id: 'A3-RETRIEVAL', passed: failures.length === 0, failures, pendingHuman }
 }
@@ -484,10 +510,10 @@ export function checkA3Retrieval(art) {
 /**
  * A3 维度拆分校验：防止「四个维度并行后，顶层一个 true 掩盖某一维没做」。
  *
- * 这是拆分后最关键的一道闸。并行前 A3 是一个主体，七步留痕天然是它自己的；
+ * 这是拆分后最关键的一道闸。并行前 A3 是一个主体，分析留痕天然是它自己的；
  * 拆成 D1–D4 之后，顶层 `static_reviewed: true`、`horizontal.api: 3` 这类聚合值
  * 只要由整合者「汇总」出来，就能把「D3 根本没跑」洗成通过。所以这里**逐维度复算，
- * 不信顶层自述**：横向六类计数从 `impacts[].horizontal_kinds` 重算，不读整合者写的数。
+ * 不信顶层自述**：横向七类计数从 `impacts[].horizontal_kinds` 重算，不读整合者写的数。
  *
  * 只做机械可判定的事（存在性、相等、集合包含、计数），不做语义推理：
  *   1. analysis_mode 合法；single 必须写 single_mode_reason（单实例是显式降级）
@@ -523,7 +549,7 @@ export function checkA3Dimensions(art) {
 
   const mode = retrieval.analysis_mode
   if (!A3_ANALYSIS_MODES.includes(mode)) {
-    failures.push(`retrieval.analysis_mode 缺失或非法（取值 ${A3_ANALYSIS_MODES.join('/')}）：A3 是单实例还是四维度拆分必须显式声明`)
+    failures.push(`retrieval.analysis_mode 缺失或非法（取值 ${A3_ANALYSIS_MODES.join('/')}）：A3 是单实例还是五维度拆分必须显式声明`)
     return { id: 'A3-DIM', passed: false, failures, pendingHuman }
   }
   const isDimensions = mode === 'dimensions'
@@ -579,7 +605,7 @@ export function checkA3Dimensions(art) {
     for (const kind of asArray(impact.horizontal_kinds)) {
       const owner = ownerOf.get(kind)
       if (owner && !dims.includes(owner)) {
-        failures.push(`${impact.id} 标了 horizontal_kinds 含 ${kind}，但 dimensions 不含其归属维度 ${owner}：横向六类归属唯一`)
+        failures.push(`${impact.id} 标了 horizontal_kinds 含 ${kind}，但 dimensions 不含其归属维度 ${owner}：横向七类归属唯一`)
       }
     }
   }
@@ -596,9 +622,9 @@ export function checkA3Dimensions(art) {
 
   if (!isDimensions) {
     if (!isNonEmptyString(retrieval.single_mode_reason)) {
-      failures.push('retrieval.analysis_mode=single 必须写 single_mode_reason：为什么本次不拆四维度（默认应拆，单实例是显式降级）')
+      failures.push('retrieval.analysis_mode=single 必须写 single_mode_reason：为什么本次不拆五维度（默认应拆，单实例是显式降级）')
     } else {
-      pendingHuman.push(`A3 以单实例模式跑完（理由：${retrieval.single_mode_reason}）：G2 需确认四维度盲区是否可接受`)
+      pendingHuman.push(`A3 以单实例模式跑完（理由：${retrieval.single_mode_reason}）：G2 需确认五维度盲区是否可接受`)
     }
     return { id: 'A3-DIM', passed: failures.length === 0, failures, pendingHuman, evidence: { mode, impacts: impacts.length } }
   }
@@ -614,7 +640,7 @@ export function checkA3Dimensions(art) {
     const spec = A3_DIMENSIONS[id]
     const dim = asObject(dims[id])
     if (Object.keys(dim).length === 0) {
-      failures.push(`retrieval.dimensions.${id}（${spec.name}）缺失：四维度缺一即整类影响未分析`)
+      failures.push(`retrieval.dimensions.${id}（${spec.name}）缺失：五维度缺一即整类影响未分析`)
       continue
     }
     if (!A3_DIMENSION_STATUS.includes(dim.status)) {
@@ -663,7 +689,7 @@ export function checkA3Dimensions(art) {
     }
     const foreign = Object.keys(horizontal).filter((k) => !spec.horizontal.includes(k))
     if (foreign.length > 0) {
-      failures.push(`retrieval.dimensions.${id}.horizontal 含非本维度归属的类别 ${foreign.join(', ')}：横向六类归属唯一，重复计数会让顶层失真`)
+      failures.push(`retrieval.dimensions.${id}.horizontal 含非本维度归属的类别 ${foreign.join(', ')}：横向七类归属唯一，重复计数会让顶层失真`)
     }
   }
 
@@ -706,6 +732,9 @@ export function checkA3Dimensions(art) {
       failures.push(
         `D1.knowledge_source=${source}（无业务知识图谱）却 business_chain_confidence=high：业务链路与历史行为不能只靠代码检索反推，必须降级或补业务源`,
       )
+    }
+    if (['contract_registry', 'project_skill'].includes(source) && d1.business_chain_confidence === 'high') {
+      failures.push(`D1.knowledge_source=${source} 不得给 business_chain_confidence=high：登记/技能只覆盖部分，置信度封顶 medium`)
     }
     if (!asArray(imp.cross_checks).some((c) => c.type === 'business_graph_gap')) {
       failures.push(`D1.knowledge_source=${source}：必须在 cross_checks 登记一条 business_graph_gap，说明哪些业务链路结论因此降级`)
@@ -1021,7 +1050,7 @@ export function buildCoverage(art) {
     if (rule.decision_status === 'rejected') continue
     emit(rule.id, 'R')
   }
-  for (const ac of asArray(req.acceptance_criteria)) emit(ac.id, 'AC')
+  for (const ac of asArray(asObject(art['ART-25']).acceptance_criteria)) emit(ac.id, 'AC')
   // 触点本身是直接引用键：设计直接挂 impact_refs，不经二次映射
   for (const impact of impacts) {
     const ds = byImpact.get(impact.id) ?? []
@@ -1074,7 +1103,7 @@ export function checkC17(art, coverage) {
   const imp = asObject(art['ART-30'])
   const upstream = new Set([
     ...asArray(req.rules).map((r) => r.id),
-    ...asArray(req.acceptance_criteria).map((a) => a.id),
+    ...asArray(asObject(art['ART-25']).acceptance_criteria).map((a) => a.id),
     ...asArray(imp.impacts).map((i) => i.id),
   ])
   const designIds = new Map(asArray(design.designs).map((d) => [d.id, d]))
@@ -1227,7 +1256,7 @@ export function checkC09(art) {
     if (isNonEmptyString(bundle) && Number.isInteger(version)) current.set(bundle, version)
   }
 
-  for (const id of ['ART-20', 'ART-30', 'ART-40', 'ART-50']) {
+  for (const id of ['ART-20', 'ART-25', 'ART-30', 'ART-40', 'ART-50']) {
     const doc = art[id]
     if (!doc || Array.isArray(doc)) continue
     for (const { path, ref } of collectRefs(doc)) {
@@ -1266,11 +1295,11 @@ export function checkC09(art) {
   return result('C09', { passed: failures.length === 0, failures, vacuous: current.size === 0 })
 }
 
-/** C12：baseline_id 一致；final 下基线有效。 */
-export function checkC12(art, { runMode = 'draft', baselineValid = true } = {}) {
+/** C12：所有产物 baseline_id 一致；环境基线始终有效（§3.3 单一定义，无模式例外）。 */
+export function checkC12(art, { baselineValid = true, baselineFailures = [] } = {}) {
   const failures = []
   const ids = new Set()
-  for (const id of ['ART-10', 'ART-20', 'ART-30', 'ART-40', 'ART-50']) {
+  for (const id of ['ART-10', 'ART-20', 'ART-25', 'ART-30', 'ART-40', 'ART-50']) {
     const doc = art[id]
     if (!doc || Array.isArray(doc)) continue
     const baselineId = asObject(doc).baseline_id ?? asObject(asObject(doc).artifact).baseline_id
@@ -1281,7 +1310,10 @@ export function checkC12(art, { runMode = 'draft', baselineValid = true } = {}) 
     ids.add(baselineId)
   }
   if (ids.size > 1) failures.push(`产物 baseline_id 不一致：${[...ids].join(' / ')}`)
-  if (runMode === 'final' && !baselineValid) failures.push('run_mode=final 但基线无效（知识层/工作树/图谱与 base_commit 不一致）：不得推进')
+  if (baselineValid !== true) {
+    const detail = asArray(baselineFailures).length > 0 ? `：${baselineFailures.join('；')}` : ''
+    failures.push(`环境基线无效（知识层/工作树/图谱与 base_commit 不一致）${detail}：不得推进也不得交付`)
+  }
   return result('C12', { passed: failures.length === 0, failures, vacuous: ids.size === 0 })
 }
 
@@ -1368,7 +1400,7 @@ export function checkC16(art, { portfolio = null } = {}) {
 export function checkC19(art, { baseline = null, usModules = [] } = {}) {
   const docs = asArray(asObject(baseline).documentation?.docs)
   const cited = new Set()
-  for (const id of ['ART-20', 'ART-30', 'ART-40']) {
+  for (const id of ['ART-20', 'ART-25', 'ART-30', 'ART-40']) {
     const doc = art[id]
     if (!doc || Array.isArray(doc)) continue
     for (const { ref } of collectRefs(doc)) {
@@ -1401,6 +1433,443 @@ export function checkC19(art, { baseline = null, usModules = [] } = {}) {
   return result('C19', { passed: failures.length === 0, failures, evidence: { cited: [...cited] } })
 }
 
+
+// ── V6 新增：C21–C29（业务侧 / 外部侧 / AC / 问题文档 / 基线 / 派发）─────────
+
+/** 判断值是否为非空（字符串/数字/布尔/非空对象或数组）。 */
+function isPresent(v) {
+  if (typeof v === 'string') return v.trim() !== ''
+  if (typeof v === 'number' || typeof v === 'boolean') return true
+  if (Array.isArray(v)) return v.length > 0
+  if (v && typeof v === 'object') return Object.keys(v).length > 0
+  return false
+}
+
+/** C21：六维度敏感性裁决逐点完成（§8.9）。 */
+export function checkC21(art) {
+  const imp = art['ART-30']
+  if (!imp) return result('C21', { passed: false, failures: ['ART-30 缺失'] })
+  const mandatory = asArray(imp.impacts).filter((i) => i.impact_type === 'mandatory')
+  if (mandatory.length === 0) return result('C21', { passed: true, vacuous: true })
+  const failures = []
+  for (const impact of mandatory) {
+    const id = impact.id ?? '(无 id)'
+    const sensitivity = impact.sensitivity
+    if (!sensitivity || typeof sensitivity !== 'object' || Array.isArray(sensitivity)) {
+      failures.push(`${id} 是 mandatory 但 sensitivity 缺失：mandatory 触点必须逐点完成六维度敏感性裁决`)
+      continue
+    }
+    for (const dim of SENSITIVITY_DIMENSIONS) {
+      if (typeof sensitivity[dim] !== 'boolean') {
+        failures.push(`${id}.sensitivity.${dim} 缺失或不是布尔值：六维度必须全部给出布尔值`)
+        continue
+      }
+      if (sensitivity[dim] === false) {
+        const reason = asObject(sensitivity.insensitive_reason)[dim]
+        if (!isNonEmptyString(reason)) {
+          failures.push(`${id}.sensitivity.${dim}=false 但缺 insensitive_reason.${dim}：允许判不敏感，但必须写清为什么`)
+        }
+      }
+    }
+    if (!SENSITIVITY_VERDICTS.includes(sensitivity.verdict)) {
+      failures.push(`${id}.sensitivity.verdict 缺失或非法（取值 ${SENSITIVITY_VERDICTS.join('/')}）`)
+    } else if (sensitivity.verdict === 'unknown') {
+      const gap = asObject(impact.evidence_gap)
+      if (Object.keys(gap).length === 0) failures.push(`${id}.sensitivity.verdict=unknown 必须挂 evidence_gap 四要素`)
+      else for (const f of EVIDENCE_GAP_FIELDS) if (!isNonEmptyString(gap[f])) failures.push(`${id}.sensitivity.verdict=unknown 的 evidence_gap 缺 ${f}`)
+    }
+  }
+  return result('C21', { passed: failures.length === 0, failures, evidence: { mandatory: mandatory.length } })
+}
+
+/** C22：外部 actor 已登记且与平台快照核对（§8.7）。 */
+export function checkC22(art) {
+  const imp = art['ART-30']
+  if (!imp) return result('C22', { passed: false, failures: ['ART-30 缺失'] })
+  const actors = asArray(imp.external_actors)
+  const failures = []
+  for (const actor of actors) {
+    const id = actor.id ?? '(无 id)'
+    if (!isNonEmptyString(actor.id)) failures.push('external_actors[] 存在无 id 的条目')
+    if (!EXTERNAL_ACTOR_KINDS.includes(actor.kind)) failures.push(`${id} 的 kind 缺失或非法（取值 ${EXTERNAL_ACTOR_KINDS.join('/')}）`)
+    for (const field of ['reference', 'owner', 'freq', 'evidence_type']) {
+      if (!isNonEmptyString(actor[field])) failures.push(`${id} 缺必填字段 ${field}`)
+    }
+    if (isNonEmptyString(actor.evidence_type) && !EVIDENCE_TYPES.includes(actor.evidence_type)) {
+      failures.push(`${id} 的 evidence_type=${actor.evidence_type} 非法（取值 ${EVIDENCE_TYPES.join('/')}）`)
+    }
+    if (actor.evidence_type === 'contract_declared') {
+      if (actor.verified !== true) failures.push(`${id} evidence_type=contract_declared 但 verified 不为 true：必须与平台快照核对`)
+      if (!isNonEmptyString(actor.snapshot_ref)) failures.push(`${id} evidence_type=contract_declared 但缺 snapshot_ref：没有快照就只是自述`)
+    }
+  }
+  const coverage = asObject(imp.external_coverage)
+  if (coverage.complete === false) {
+    if (asArray(imp.unmodeled).length === 0) {
+      failures.push('external_coverage.complete=false 但 unmodeled[] 为空：外部覆盖不完整必须在 unmodeled[] 有对应条目')
+    }
+  }
+  return result('C22', { passed: failures.length === 0, failures, vacuous: actors.length === 0 && coverage.complete !== false, evidence: { actors: actors.length } })
+}
+
+/** C23：数据契约已登记且口径唯一（§8.8）。 */
+export function checkC23(art) {
+  const imp = art['ART-30']
+  if (!imp) return result('C23', { passed: false, failures: ['ART-30 缺失'] })
+  const failures = []
+  const contracts = asArray(imp.data_contracts)
+  const byId = new Map()
+  const seenField = new Map()
+  for (const dc of contracts) {
+    const id = dc.id ?? '(无 id)'
+    if (!isNonEmptyString(dc.id)) failures.push('data_contracts[] 存在无 id 的条目')
+    for (const field of ['table', 'field', 'semantic']) {
+      if (!isNonEmptyString(dc[field])) failures.push(`${id} 缺必填字段 ${field}`)
+    }
+    if (!CONTRACT_KINDS.includes(dc.contract)) failures.push(`${id} 的 contract 缺失或非法（internal/external）`)
+    if (isNonEmptyString(dc.id)) byId.set(dc.id, dc)
+    if (isNonEmptyString(dc.table) && isNonEmptyString(dc.field) && isNonEmptyString(dc.semantic)) {
+      const key = `${dc.table}.${dc.field}`
+      if (seenField.has(key) && seenField.get(key) !== dc.semantic) {
+        failures.push(`${key} 存在两个冲突的 semantic 声明：同一字段不得两套口径同时写`)
+      } else {
+        seenField.set(key, dc.semantic)
+      }
+    }
+  }
+
+  const impacts = asArray(imp.impacts)
+  for (const impact of impacts) {
+    for (const ref of asArray(impact.data_contract_refs)) {
+      if (!byId.has(ref)) failures.push(`${impact.id ?? '(无 id)'} 的 data_contract_refs 指向不存在的 ${ref}`)
+    }
+  }
+
+  const cs = asObject(imp.change_semantics)
+  const entity = isNonEmptyString(cs.entity) ? cs.entity : null
+  let entityContract = null
+  if (entity && entity.includes('.')) {
+    const [table, field] = entity.split('.')
+    const found = contracts.find((dc) => dc.table === table && dc.field === field)
+    if (!found) failures.push(`change_semantics.entity=${entity} 未在 data_contracts[] 登记：被变更触及语义的 表.字段 必须有契约`)
+    else entityContract = found
+  }
+
+  const touched = new Set()
+  if (entityContract) touched.add(entityContract.id ?? `${entityContract.table}.${entityContract.field}`)
+  for (const impact of impacts) {
+    if (impact.impact_type === 'read_only') continue
+    for (const ref of asArray(impact.data_contract_refs)) {
+      const dc = byId.get(ref)
+      if (dc) touched.add(dc.id ?? `${dc.table}.${dc.field}`)
+    }
+  }
+  for (const dc of contracts) {
+    const key = dc.id ?? `${dc.table}.${dc.field}`
+    if (dc.contract !== 'external' || !touched.has(key)) continue
+    const semanticChanged = entityContract === dc || (isNonEmptyString(cs.before) && isNonEmptyString(cs.after) && cs.before !== cs.after)
+    if (!semanticChanged) continue
+    const policy = `${dc.change_policy ?? ''} ${cs.add_only_alternative ?? ''} ${dc.semantic_change_waiver ?? ''} ${cs.semantic_change_waiver ?? ''}`
+    const hasAddOnly = /add_only|add-only|add\s*only|只允许新增|只新增/i.test(policy) || isPresent(cs.add_only_alternative) || isPresent(dc.semantic_change_waiver) || isPresent(cs.semantic_change_waiver)
+    if (!hasAddOnly) {
+      failures.push(`external 字段 ${dc.table}.${dc.field} 语义改变但未处置：必须有 change_policy=add_only 的替代方案或 semantic_change_waiver`)
+    }
+  }
+  return result('C23', { passed: failures.length === 0, failures, vacuous: contracts.length === 0 && impacts.length === 0 })
+}
+
+/** C24：未建模影响源显式暴露（§8.10）。 */
+export function checkC24(art) {
+  const imp = art['ART-30']
+  if (!imp) return result('C24', { passed: false, failures: ['ART-30 缺失'] })
+  if (!Object.prototype.hasOwnProperty.call(imp, 'unmodeled') || !Array.isArray(imp.unmodeled)) {
+    return result('C24', { passed: false, failures: ['ART-30.unmodeled[] 必须存在（允许为空数组）：盲区必须显式暴露，不得用缺失字段表示没有盲区'] })
+  }
+  const failures = []
+  const list = imp.unmodeled
+  for (const item of list) {
+    const id = item.id ?? '(无 id)'
+    if (!UNMODELED_KINDS.includes(item.kind)) failures.push(`${id}.kind 缺失或非法（取值 ${UNMODELED_KINDS.join('/')}）`)
+    for (const field of ['what', 'why_unavailable', 'impact_if_wrong']) {
+      if (!isNonEmptyString(item[field])) failures.push(`${id} 缺必填字段 ${field}`)
+    }
+  }
+  const check = asObject(imp.unmodeled_check)
+  if (Object.keys(check).length > 0) {
+    for (const kind of UNMODELED_CHECK_KINDS) {
+      const entry = asObject(check[kind])
+      if (entry.checked !== true) failures.push(`unmodeled_check.${kind} 未 checked=true：四类影响源必须逐类过检查清单`)
+      if (entry.hit === true && !isNonEmptyString(entry.ref)) failures.push(`unmodeled_check.${kind} hit=true 但缺 ref：命中必须指向 unmodeled[] 条目`)
+    }
+  }
+  const pendingHuman = list.length > 0 ? [`未建模/未确认的影响源：${list.length} 个（ART-31 首屏与 G2 审批页必须渲染）`] : []
+  return result('C24', { passed: failures.length === 0, failures, pendingHuman, evidence: { unmodeled: list.length } })
+}
+
+/** C25：AC→测试落点闭合 + TDD 顺序（§9.5）。 */
+export function checkC25(art) {
+  const design = art['ART-40']
+  const acDoc = art['ART-25']
+  if (!design) return result('C25', { passed: false, failures: ['ART-40 缺失'] })
+  if (!acDoc) return result('C25', { passed: false, failures: ['ART-25 缺失'] })
+  const failures = []
+  const acs = asArray(acDoc.acceptance_criteria)
+  const acById = new Map(acs.map((a) => [a.id, a]))
+  const fileChanges = asArray(design.file_changes)
+  const testFiles = fileChanges.filter((f) => f.kind === 'test')
+  const mapping = asArray(design.ac_test_mapping)
+
+  for (const ac of acs) {
+    if (ac.automatable !== true) continue
+    const covered = testFiles.some((f) => asArray(f.ac_refs).includes(ac.id))
+    if (!covered) failures.push(`${ac.id} automatable=true 但没有 file_changes[kind=test].ac_refs 覆盖的测试落点`)
+    if (!mapping.some((m) => m.ac_id === ac.id)) failures.push(`${ac.id} automatable=true 但没有 ac_test_mapping[] 条目：AC→测试落点必须闭合`)
+  }
+  for (const f of testFiles) {
+    if (asArray(f.ac_refs).length === 0) failures.push(`测试文件变更 ${f.path ?? '(无 path)'} 缺 ac_refs：测试必须挂验收依据`)
+  }
+  for (const m of mapping) {
+    if (!acById.has(m.ac_id)) failures.push(`ac_test_mapping 的 ac_id=${m.ac_id ?? '(空)'} 不存在于 ART-25`)
+    if (!['full', 'partial', 'none'].includes(m.coverage)) failures.push(`ac_test_mapping[${m.ac_id ?? '?'}] 的 coverage 非法（full/partial/none）`)
+    if (['partial', 'none'].includes(m.coverage) && !isNonEmptyString(m.note)) {
+      failures.push(`ac_test_mapping[${m.ac_id ?? '?'}] coverage=${m.coverage} 必须写 note`)
+    }
+  }
+
+  // file_changes seq 连续无重复（§9.11 退出条件）
+  const seqs = fileChanges.map((f) => f.seq)
+  if (fileChanges.length > 0) {
+    if (seqs.some((s) => !Number.isInteger(s) || s < 1)) failures.push('file_changes[].seq 必须是从 1 开始的正整数')
+    else {
+      const unique = new Set(seqs)
+      if (unique.size !== seqs.length) failures.push('file_changes[].seq 存在重复')
+      const sorted = [...unique].sort((a, b) => a - b)
+      for (let i = 0; i < sorted.length; i += 1) {
+        if (sorted[i] !== i + 1) { failures.push(`file_changes[].seq 不连续：期望 1..${sorted.length}，实际 ${sorted.join(',')}`); break }
+      }
+    }
+  }
+
+  const designs = asArray(design.designs)
+  for (const d of designs) {
+    const related = fileChanges.filter((f) => asArray(f.design_refs).includes(d.id))
+    const tests = related.filter((f) => f.kind === 'test' && Number.isInteger(f.seq))
+    const prods = related.filter((f) => f.kind === 'production' && Number.isInteger(f.seq))
+    if (tests.length === 0 || prods.length === 0) continue
+    const testSeq = Math.min(...tests.map((f) => f.seq))
+    const prodSeq = Math.min(...prods.map((f) => f.seq))
+    if (!(testSeq < prodSeq)) {
+      failures.push(`${d.id} 的测试变更最小 seq=${testSeq} 不早于首个生产变更 seq=${prodSeq}：先写失败测试，后写实现（TDD）`)
+    }
+  }
+  return result('C25', { passed: failures.length === 0, failures, vacuous: acs.length === 0, evidence: { automatable: acs.filter((a) => a.automatable === true).length, testFiles: testFiles.length } })
+}
+
+/** C26：AC 可测试性（§6.5）。 */
+export function checkC26(art) {
+  const acDoc = art['ART-25']
+  if (!acDoc) return result('C26', { passed: false, failures: ['ART-25 缺失'] })
+  const acs = asArray(acDoc.acceptance_criteria)
+  const failures = []
+  if (acs.length === 0) return result('C26', { passed: true, vacuous: true })
+  for (const ac of acs) {
+    const id = ac.id ?? '(无 id)'
+    if (!isNonEmptyString(ac.id) || !/^AC-\d{3}$/.test(ac.id)) failures.push(`${id} 的 id 缺失或不符合 AC-\\d{3} 格式`)
+    if (!isNonEmptyString(ac.title)) failures.push(`${id} 缺 title`)
+    if (asArray(ac.rule_ids).length === 0) failures.push(`${id} 缺 rule_ids：每条 AC 必须挂业务规则`)
+    if (!AC_LEVELS.includes(ac.level)) failures.push(`${id} 的 level 缺失或非法（unit/integration/contract）`)
+    if (asArray(ac.preconditions).length === 0) failures.push(`${id} 缺 preconditions[]：每个前置条件必须是一行可 setup 的事实`)
+    if (asArray(ac.steps).length === 0) failures.push(`${id} 缺 steps[]：每个 step 是一次被测调用`)
+    const then = asArray(ac.then)
+    if (then.length === 0) failures.push(`${id} 缺 then[]：AC 必须能被翻译成断言`)
+    for (const [i, t] of then.entries()) {
+      if (!ASSERTION_KINDS.includes(t.assertion_kind)) {
+        failures.push(`${id}.then[${i}].assertion_kind 缺失或非法（取值 ${ASSERTION_KINDS.join('/')}）`)
+      }
+      if (!isPresent(t.expected)) failures.push(`${id}.then[${i}] 缺 expected：断言必须有可判定的期望值`)
+    }
+    if (ac.automatable === true) {
+      const hint = asObject(ac.test_hint)
+      for (const field of ['class', 'method', 'framework']) {
+        if (!isNonEmptyString(hint[field])) failures.push(`${id} automatable=true 但 test_hint.${field} 缺失`)
+      }
+    } else if (ac.automatable === false) {
+      if (!isNonEmptyString(ac.non_automatable_reason)) failures.push(`${id} automatable=false 必须写 non_automatable_reason`)
+      if (!isPresent(ac.manual_verification)) failures.push(`${id} automatable=false 必须写 manual_verification（谁/环境/看什么/什么算通过）`)
+    } else {
+      failures.push(`${id} 缺 automatable 布尔字段`)
+    }
+    if (ac.uncertainty !== undefined && ac.uncertainty !== null) {
+      if (typeof ac.uncertainty !== 'object' || Array.isArray(ac.uncertainty)) {
+        failures.push(`${id}.uncertainty 必须是对象或 null`)
+      } else {
+        if (!isNonEmptyString(ac.uncertainty.reason)) failures.push(`${id}.uncertainty 必须写 reason`)
+        if (!isNonEmptyString(ac.uncertainty.renders_to)) failures.push(`${id}.uncertainty 必须用 renders_to 关联一条 OQ/ART-26 条目`)
+        if (ac.decision_status === 'confirmed' || ac.confirmed === true) failures.push(`${id} 有 uncertainty 不得标 confirmed`)
+      }
+    }
+  }
+  // 资金、权限、租户三类规则强制要求至少一条负向 AC（§6.5.5）
+  const req = asObject(art['ART-20'])
+  for (const rule of asArray(req.rules)) {
+    if (!['billing', 'permission', 'tenant'].includes(rule.category)) continue
+    if (rule.decision_status === 'rejected') continue
+    const related = acs.filter((ac) => asArray(ac.rule_ids).includes(rule.id))
+    const negative = related.some((ac) => {
+      const first = asArray(ac.then)[0] ?? {}
+      if (first.assertion_kind === 'exception' || first.assertion_kind === 'http_status') return true
+      return /拒绝|报错|失败|抛出|不得|禁止|拦截|DENY|REJECT|FORBIDDEN|NOT_|INVALID|ERROR|THROW/i.test(String(first.expected ?? ''))
+    })
+    if (!negative) failures.push(`${rule.id}（category=${rule.category}）缺少负向 AC：资金、权限、租户三类规则至少一条负向 AC（exception/http_status 或拒绝语义）`)
+  }
+  return result('C26', { passed: failures.length === 0, failures, evidence: { acs: acs.length } })
+}
+
+/** C27：问题文档闭环（G1 前置，§2.5.3）。 */
+export function checkC27(art) {
+  const manifest = asObject(art['ART-00'])
+  const questions = collectQuestions(art)
+  const failures = []
+  const answers = asArray(manifest.answers)
+  const deferred = asArray(asObject(art['ART-20']).deferred)
+  for (const q of questions) {
+    if (q.blocking && !q.answered) {
+      failures.push(`${q.q_id}（${q.source_type}${q.source_id ? ` ${q.source_id}` : ''}）是阻断项但没有 ART-00.answers[] 中的有效答复`)
+      continue
+    }
+    if (q.answered) {
+      if (!isNonEmptyString(q.answered_by)) failures.push(`${q.q_id} 的答复缺 answered_by：答复必须落到人`)
+      if (!isNonEmptyString(q.answered_at)) failures.push(`${q.q_id} 的答复缺 answered_at`)
+    }
+    if (!q.blocking && !q.answered) {
+      const d = q.deferred ?? deferred.find((x) => [q.source_id, q.q_id].some((k) => k && (x.source_id === k || x.q_id === k || x.item === k || x.ref === k || x.id === k)))
+      if (!d) failures.push(`${q.q_id}（非阻断）未答复且未在 deferred[] 登记责任人与期限`)
+      else {
+        if (!isNonEmptyString(d.owner)) failures.push(`${q.q_id} 的 deferred[] 缺 owner：没有责任人的延期不算延期`)
+        if (!isNonEmptyString(d.due)) failures.push(`${q.q_id} 的 deferred[] 缺 due：必须写期限`)
+      }
+    }
+  }
+  for (const [i, a] of answers.entries()) {
+    if (!isNonEmptyString(a.q_id)) failures.push(`answers[${i}] 缺 q_id`)
+    if (!isNonEmptyString(a.answer)) failures.push(`answers[${i}]（${a.q_id ?? '?'}）的 answer 为空：未回复不算答复`)
+    if (!isNonEmptyString(a.answered_by)) failures.push(`answers[${i}]（${a.q_id ?? '?'}）缺 answered_by`)
+    if (!isNonEmptyString(a.answered_at)) failures.push(`answers[${i}]（${a.q_id ?? '?'}）缺 answered_at`)
+  }
+  return result('C27', { passed: failures.length === 0, failures, vacuous: questions.length === 0, evidence: { questions: questions.length, blocking: questions.filter((q) => q.blocking).length, answered: questions.filter((q) => q.answered).length } })
+}
+
+/** C28：需求基线冻结一致（B0 / WF2 入口，§7.6）。 */
+export function checkC28(art, { usRoot = '', manifest = null } = {}) {
+  const art05 = art['ART-05']
+  if (!art05) return result('C28', { passed: false, failures: ['ART-05 缺失：需求基线未冻结'] })
+  const failures = []
+  if (art05.passed !== true) failures.push('ART-05.passed 不为 true：冻结未通过不得继续消费')
+  const baselineId = art05.baseline_id
+  if (!isNonEmptyString(baselineId)) failures.push('ART-05 缺 baseline_id')
+  for (const id of ['ART-20', 'ART-25']) {
+    const doc = asObject(art[id])
+    const bid = doc.baseline_id ?? asObject(doc.artifact).baseline_id
+    if (!isNonEmptyString(bid)) failures.push(`${id} 缺 baseline_id`)
+    else if (isNonEmptyString(baselineId) && bid !== baselineId) failures.push(`${id}.baseline_id=${bid} 与 ART-05 的 ${baselineId} 不一致`)
+  }
+  const inputs = asArray(art05.inputs)
+  if (inputs.length === 0) failures.push('ART-05.inputs[] 为空：冻结清单缺失')
+  const m = manifest ?? asObject(art['ART-00'])
+  for (const input of inputs) {
+    const label = input.artifact ?? input.path ?? '(未登记)'
+    if (!isNonEmptyString(input.path)) { failures.push(`${label} 缺 path`); continue }
+    if (!isNonEmptyString(input.content_hash)) { failures.push(`${label} 缺 content_hash`); continue }
+    let actual = null
+    if (input.artifact === 'SPEC-SET' || String(input.path).includes('docs/spec')) {
+      actual = specSetHashOf(asObject(asObject(art['ART-01']).documentation).docs)
+    } else if (String(input.path).includes('#approvals.G1') || String(input.artifact ?? '').includes('approvals.G1')) {
+      actual = approvalHashOf(asObject(m.approvals).G1)
+    } else if (usRoot) {
+      actual = freezeHashOfPath(usRoot, input.path)
+    }
+    if (actual === null) {
+      if (usRoot) failures.push(`${label} 的 path 不存在：${input.path}`)
+      else failures.push(`${label} 无法复算哈希（缺 usRoot）`)
+    } else if (actual !== input.content_hash) {
+      failures.push(`${label}（${input.path}）哈希不符：声明 ${input.content_hash}，实算 ${actual} —— 冻结后被改动`)
+    }
+  }
+  const g1Hash = art05.g1_approval_hash ?? asObject(art05.g1_approval).approval_hash ?? null
+  const manifestHash = asObject(asObject(m.approvals).G1).prev_approval_hash ?? null
+  if (g1Hash !== manifestHash) {
+    failures.push(`ART-05.g1_approval_hash=${g1Hash ?? 'null'} 与 approvals.G1.prev_approval_hash=${manifestHash ?? 'null'} 不衔接：冻结基线必须对应这次 G1 审批`)
+  }
+  if (asObject(m.approvals).G1?.status !== 'APPROVED') failures.push('approvals.G1 不是 APPROVED：未通过 G1 的基线不得冻结')
+  return result('C28', { passed: failures.length === 0, failures, evidence: { baseline_id: baselineId ?? null, inputs: inputs.length } })
+}
+
+/** C29：派发合规（§2.11.5）。 */
+export function checkC29(art) {
+  const manifest = asObject(art['ART-00'])
+  const dispatches = asArray(manifest.dispatches)
+  if (dispatches.length === 0) {
+    return result('C29', { passed: true, vacuous: true, pendingHuman: ['dispatches[] 为空：若本 US 尚无派发则属空集通过（已标记 vacuous）'] })
+  }
+  const failures = []
+  const perStage = {}
+  for (const [i, d] of dispatches.entries()) {
+    const label = d.id ?? `dispatches[${i}]`
+    if (!DISPATCH_ROLES.includes(d.role)) failures.push(`${label} 的 role=${JSON.stringify(d.role)} 不在白名单 {A1,A2,A3,A4,A5}：只有专业角色可被派发`)
+    if (!DISPATCH_PURPOSES.includes(d.purpose)) failures.push(`${label} 的 purpose 缺失或非法（produce/revise/merge）`)
+    if (d.purpose === 'merge' && !['A3', 'A4'].includes(d.role)) {
+      failures.push(`${label} purpose=merge 但 role=${d.role}：merge 仅 A3 整合者与 A4 整合实例可用`)
+    }
+    if (!isNonEmptyString(d.stage)) failures.push(`${label} 缺 stage`)
+    else perStage[d.stage] = (perStage[d.stage] ?? 0) + 1
+  }
+  const degradations = asArray(manifest.degradations)
+  const hasDegradation = (pred) => degradations.some((x) => pred(x))
+  let over = false
+  for (const [stage, count] of Object.entries(perStage)) {
+    const limit = DISPATCH_BUDGET[stage]
+    if (limit === undefined) {
+      failures.push(`dispatches[] 出现未登记阶段 ${stage}（预算表只有 ${Object.keys(DISPATCH_BUDGET).join('/')}）`)
+      continue
+    }
+    if (count > limit) {
+      over = true
+      failures.push(`阶段 ${stage} 派发 ${count} 次超过预算 ${limit}`)
+      if (!hasDegradation((x) => (x.kind === 'instance_merged' || x.kind === 'budget_trimmed') && (x.stage === stage || asArray(x.stages).includes(stage)))) {
+        failures.push(`阶段 ${stage} 超预算但没有 degradations[].instance_merged / budget_trimmed 留痕`)
+      }
+    }
+  }
+  if (dispatches.length > DISPATCH_BUDGET_PER_US) {
+    over = true
+    failures.push(`单 US 派发 ${dispatches.length} 次超过总预算 ${DISPATCH_BUDGET_PER_US}`)
+    if (!hasDegradation((x) => x.kind === 'budget_trimmed')) failures.push('单 US 总预算超限但没有 degradations[].budget_trimmed 留痕')
+  }
+  const pendingHuman = over ? ['派发预算超限：请确认降级留痕可接受（§2.11.4）'] : []
+  return result('C29', { passed: failures.length === 0, failures, pendingHuman, evidence: { dispatches: dispatches.length, per_stage: perStage } })
+}
+
+/** A5 AC 可验证性复核（§10.4 / §10.8，非 C 规则的自检项）。 */
+export function checkA5AcVerification(art) {
+  const review = art['ART-50']
+  if (!review) return { id: 'A5-AC', passed: false, failures: ['ART-50 缺失'], pendingHuman: [], vacuous: false }
+  const acDoc = asObject(art['ART-25'])
+  const automatable = asArray(acDoc.acceptance_criteria).filter((a) => a.automatable === true)
+  const av = asArray(review.ac_verification)
+  const failures = []
+  const byId = new Map(av.map((v) => [v.ac_id, v]))
+  for (const ac of automatable) {
+    if (!byId.has(ac.id)) failures.push(`ac_verification[] 未覆盖可自动化 AC ${ac.id}`)
+  }
+  for (const [i, v] of av.entries()) {
+    if (!isNonEmptyString(v.ac_id)) failures.push(`ac_verification[${i}] 缺 ac_id`)
+    if (!['pass', 'weak', 'wrong'].includes(v.verdict)) failures.push(`ac_verification[${i}]（${v.ac_id ?? '?'}）的 verdict 非法（pass/weak/wrong）`)
+    if (v.verdict === 'wrong') failures.push(`ac_verification[${v.ac_id ?? '?'}] verdict=wrong：AC 断言写不出来或测试与 AC 不符，必须退还 A2/A4`)
+    if (v.verdict === 'weak') failures.push(`ac_verification[${v.ac_id ?? '?'}] verdict=weak：非阻断问题，必须进入 G3 notes`)
+  }
+  return { id: 'A5-AC', passed: failures.length === 0, failures, pendingHuman: [], vacuous: automatable.length === 0 }
+}
+
 // ── 阶段入口 ─────────────────────────────────────────────────────────────────
 
 /**
@@ -1426,6 +1895,15 @@ export const CHECK_IMPL = {
   C17: checkC17,
   C19: checkC19,
   C20: checkC20,
+  C21: checkC21,
+  C22: checkC22,
+  C23: checkC23,
+  C24: checkC24,
+  C25: checkC25,
+  C26: checkC26,
+  C27: checkC27,
+  C28: checkC28,
+  C29: checkC29,
   // C18 已退役：人读视图不再版本化，无 source_hash 可比对。编号保留不复用，
   // 但它既不在 STAGE_PRE_GATE 也不在本表里，verify 永不执行。
   // C04 / C10 是 post_gate，见 gates.mjs（需要 manifest / approvals 才能判）
@@ -1465,7 +1943,7 @@ export const STAGE_SELF_CHECKS = {
   A2: [checkBaselineBehaviorSeparated, checkSourceHashes],
   A3: [checkA3Evidence, checkA3Retrieval, checkA3Dimensions, checkA3Conflicts, checkSourceHashes],
   A4: [checkA4Scope, checkSourceHashes],
-  A5: [checkA5Independence, checkSourceHashes],
+  A5: [checkA5Independence, checkA5AcVerification, checkSourceHashes],
 }
 
 /**
@@ -1494,6 +1972,7 @@ export function verifyStage(stage, loaded, context = {}) {
     let second
     if (id === 'C15') second = { stage, applicable: context.applicableChecks ?? [] }
     else if (id === 'C17') second = coverage
+    else if (id === 'C25' || id === 'C26' || id === 'C27' || id === 'C29') second = { paths, usRoot, ...context }
     else second = { paths, usRoot, ...context }
     results.push(normalize(fn(art, second)))
   }

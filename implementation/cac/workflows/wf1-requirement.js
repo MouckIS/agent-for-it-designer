@@ -1,45 +1,34 @@
 export const meta = {
   name: 'awf-wf1',
-  description: 'AWF WF1 · US 信息获取与澄清：Preflight → A1 取回并固化 US（可按附件集合并行分片）→ A2 澄清与结构化 → C13/C14/C01/C02 机械校验 → 澄清停点或 G1 停点。返回可恢复游标，不写全局状态。',
-  whenToUse: '对一个新 US 开始需求获取与澄清时。用法：Workflow({name:"awf-wf1", args:{usId:"US-2026-001", runMode:"final", changeTier:"T1", baseline:{...}, maxActions:8}})。正文与附件由确定性取数器 fetch.mjs 按编号取回（纯 IO，不用模型），A1 只做读图与归属判断。澄清问题由 A0 向人提问后，用 args.answers 显式恢复；不得靠沉默推进。',
+  description: 'AWF V6 WF1 · US 信息获取与需求结构化：Preflight → fetch.mjs 取数固化 → A1 识读与归属（≤4 实例，30 张/实例）→ A2 结构化并产出独立 ART-25 验收标准 → A2 机械校验 → 渲染 ART-26 问题文档 → WAITING_G1 停点。A1/A2 执行期间不停点问人，缺失与疑问一律写进结构化字段到 G1 一次性回答。返回可恢复游标，不写全局状态。',
+  whenToUse: '对一个新 US 开始需求获取与结构化时。用法：Workflow({name:"awf-wf1", args:{usId:"US-2026-001", changeTier:"T1", baseline:{...}, maxActions:8}})。正文与附件由确定性取数器 fetch.mjs 按编号取回（纯 IO，不用模型），A1 只做读图与归属判断。所有疑问由适配器渲染成 ART-26，到 G1 由 A0 回收答案到 ART-00.answers[]；不得靠沉默推进。',
   phases: [
-    { title: 'Preflight', detail: '确定性校验适配器检查 base_commit、工作树 head==base、随基线推导的知识层与运行时通道' },
-    { title: 'A1 需求获取', detail: 'etp-requirement-collector 取回正文/附件/图片，逐张识读，按内容块判前后端归属' },
+    { title: 'Preflight', detail: '确定性校验检查 base_commit、工作树 head==base、随基线推导的知识层与运行时通道' },
+    { title: 'A1 需求获取', detail: 'fetch.mjs 取数固化后，A1 逐张识读图片、划分内容块判定归属、登记 gaps（不中途停点）' },
     { title: 'A1 机械校验', detail: 'C13 / C14：内容块归属、图内后端信号、来源与附件可追溯' },
-    { title: 'A2 需求澄清', detail: 'etp-requirement-analyst 产出规则、AC、OQ、DEC、存量行为与冲突' },
-    { title: 'A2 机械校验', detail: 'C01 / C02 + 迁移前 sweep：AC 覆盖、推断不得当需求、版本一致' },
-    { title: '停点', detail: '返回 NEED_HUMAN（澄清）/ WAITING_G1 / DRAFT_READY / BLOCKED / MAX_ACTIONS' },
+    { title: 'A2 需求结构化', detail: '产出 ART-20 与独立 ART-25（TDD AC 契约）、OQ、DEC、存量行为与冲突（不中途停点）' },
+    { title: 'A2 机械校验', detail: 'C01 / C02 / C19 / C26 + 迁移前 sweep' },
+    { title: '问题文档与停点', detail: '渲染 ART-26 问题文档后返回 WAITING_G1；A1/A2 不停点问人' },
   ],
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// WF1 · US 信息获取与澄清
+// WF1 · US 信息获取与需求结构化（V6）
 //
 // 平台事实决定的硬约束：
-//   - Workflow 无文件系统、无网络   → 文件与规则检查一律交给确定性校验适配器（agent）
-//   - Workflow 不能阻塞等人         → 澄清与 G1 都是停点：返回事件，A0 与人沟通后显式恢复
-//   - 子代理不能再派发               → A1/A2 互不调用，多个 A1 实例只能由本 Workflow 派发
-//   - 子代理无记忆                   → 每次派发重新装配 12 项上下文
-//   - 子代理可能返回 null            → 同输入最多重试一次，两次都空则停点交 A0
-//   - 单次调用有动作上限             → maxActions 默认 8、上限 20，预算不足返回游标
+//   - Workflow 无文件系统、无网络   → 文件与规则检查交给确定性适配器（verify/fetch/dispatch CLI）
+//   - Workflow 不能阻塞等人         → 唯一出口是 WAITING_G1（人工门禁）；A1/A2 不得中途停点问人
+//   - 子代理不能再派发               → A1/A2 互不调用，并行实例只能由本 Workflow 派发
+//   - 子代理无记忆                   → 每次派发重新装配 13 项上下文（含适用项目技能清单）
+//   - 子代理可能返回 null            → 同输入最多重试一次（计入派发预算），两次都空则 BLOCKED
 //   - 全局状态只有一个写入口         → 本脚本只「提议」状态，不写 workflow-manifest.yaml
-//
-// 本脚本不做专业推理：不解释业务规则、不判断影响是否真实、不选技术方案。
-// 机械校验由适配器完成；语义质量由 A2 自己负责，专业正确性由 A5 与人负责。
+//   - 只有 A1–A5 可被派发             → 校验/取数/渲染/派发记录由确定性 CLI 执行，不记入专业派发
 // ─────────────────────────────────────────────────────────────────────────────
-
-// ── 0. 入参归一化 ────────────────────────────────────────────────────────────
 
 const A = args && typeof args === 'object' ? args : {}
 const US_ID = typeof A.usId === 'string' ? A.usId.trim() : ''
 if (!US_ID) {
-  return { status: 'error', error: '缺少 args.usId。用法：Workflow({name:"awf-wf1", args:{usId:"US-2026-001", runMode:"final"}})' }
-}
-
-const RUN_MODES = ['draft', 'final']
-const RUN_MODE = RUN_MODES.includes(A.runMode) ? A.runMode : null
-if (!RUN_MODE) {
-  return { status: 'error', error: 'run_mode 必须显式给出：draft | final。它决定是否进入 G1，缺失不得默认。' }
+  return { status: 'error', error: '缺少 args.usId。用法：Workflow({name:"awf-wf1", args:{usId:"US-2026-001"}})' }
 }
 
 const CHANGE_TIERS = ['T0', 'T1', 'T2']
@@ -50,13 +39,14 @@ const MIN_BUDGET_LEFT = 50000
 const ANSWERS = A.answers && typeof A.answers === 'object' ? A.answers : null
 const RESUME_FROM = typeof A.resumeFrom === 'string' ? A.resumeFrom : null
 const DRY_RUN = A.dryRun === true
+const ARTIFACT_STATUS = 'draft'
 
-/** draft 下产物全 draft 且禁交付；final 下 G1 必须通过。 */
-const ARTIFACT_STATUS = RUN_MODE === 'final' ? 'final' : 'draft'
-
+/** 派发预算（§2.11.2 / §5.3.6）：A1 ≤4，A2 =1；单 US 总预算 24，返工也计入。 */
+const DISPATCH_BUDGET = { A1: 4, A2: 1 }
+const A1_MAX_IMAGES = 30
+const A1_SERIAL_THRESHOLD = 120
 const US_ROOT = `${ROOT}/${US_ID}`
 const BASELINE = A.baseline && typeof A.baseline === 'object' ? A.baseline : null
-/** 取数源覆盖（本地路径或 http URL）。不传则由配置根 fetch.source 决定。 */
 const SOURCE = typeof A.source === 'string' && A.source.trim() !== '' ? A.source.trim() : null
 
 // ── 1. 结构化输出 schema ─────────────────────────────────────────────────────
@@ -97,11 +87,12 @@ const STAGE_SCHEMA = {
     assets_parsed: { type: 'integer' },
     open_questions: { type: 'array', items: { type: 'object', required: ['id', 'blocking', 'status'], properties: { id: { type: 'string' }, question: { type: 'string' }, blocking: { type: 'boolean' }, status: { type: 'string' } } } },
     scope_errors: { type: 'array', items: { type: 'string' } },
+    skills_used: { type: 'array', items: { type: 'string' } },
+    skills_skipped: { type: 'array', items: { type: 'string' } },
     next: { type: 'string' },
   },
 }
 
-/** VERIFY_SCHEMA：机械校验结果，不是专业正确性证明，也不是审批结论。 */
 const VERIFY_SCHEMA = {
   type: 'object',
   required: ['passed', 'checks', 'failures'],
@@ -128,10 +119,6 @@ const VERIFY_SCHEMA = {
   },
 }
 
-/**
- * FETCH_SCHEMA：确定性取数器的输出。
- * 它证明「取回」这件事已经发生且可复算，**不证明**内容被正确理解（那是 A1 的判断）。
- */
 const FETCH_SCHEMA = {
   type: 'object',
   required: ['ok', 'us_id', 'assets_total'],
@@ -153,19 +140,27 @@ const FETCH_SCHEMA = {
   },
 }
 
-// ── 2. 上下文装配（每次派发必须齐全的 12 项）──────────────────────────────────
+const DISPATCH_SCHEMA = {
+  type: 'object',
+  properties: {
+    recorded: { type: 'boolean' },
+    dispatch: { type: 'object' },
+    allowed: { type: 'boolean' },
+    reasons: { type: 'array', items: { type: 'string' } },
+  },
+}
 
-/**
- * @param {{stage:string, taskId:string, instance?:string, writeScope:string[], inputs:string[], skills:string[], checks:string[], revision?:object|null}} spec
- */
+// ── 2. 上下文装配（每次派发必须齐全的 13 项，§2.8）────────────────────────────
+
 function assemblePrompt(spec) {
   const { stage, taskId, instance = null, writeScope, inputs, skills, checks, revision = null } = spec
   return [
-    `你是 AWF 的 ${stage} 专业子代理。本任务 ID：${taskId}${instance ? `（实例 ${instance}）` : ''}`,
+    `你是 AWF V6 的 ${stage} 专业子代理。本任务 ID：${taskId}${instance ? `（实例 ${instance}）` : ''}`,
     `本 US 编号：${US_ID}`,
     '',
     '## 1. 角色与边界',
     `你只做 ${stage} 的专业工作，产出本阶段产物与结构化摘要。你不能派发其他子代理、不能改全局状态、不能决定返工路径。`,
+    '**专业阶段不中途停点问人**：缺失、歧义、冲突一律落盘到 gaps[] / open_questions[] / conflicts[]，由适配器渲染进 ART-26，到 G1 一次性向人确认。',
     '',
     '## 2. 必读文件（绝对路径，缺一即停）',
     ...skills.map((s) => `- <REPO_ROOT>/.cac/skills/${s}/SKILL.md`),
@@ -185,44 +180,41 @@ function assemblePrompt(spec) {
     ...writeScope.map((w) => `- ${US_ROOT}/${w}`),
     '只许写上面列出的路径。不得写 00-workflow/（那是 A0 操作技能的写范围），不得改其他阶段的产物。',
     '',
-    '## 6. 适用检查项',
+    '## 6. 适用项目技能清单（§3.10）',
+    '- 先读 <REPO_ROOT>/.cac/skills/project-index/SKILL.md；按槽位与 US 模块/变更类型加载命中的 project-* 技能（每个任务最多 3 个，超出按 priority 截断并记 skills_skipped[]）',
+    '- 缺失的 project-* 技能不是阻断项，但必须按 evidence-gap 降级留痕：不得把它当作「符合项目惯例」的证明',
+    '',
+    '## 7. 适用检查项',
     `机械检查（本 Workflow 的适配器会复算）：${checks.join(' / ')}`,
     '语义检查（你自己负责，需在产物里给理由）：内容真实性、归属判断是否成立、规则是否可判定',
     '',
-    '## 7. 批次依赖与冲突',
+    '## 8. 批次依赖与冲突',
     A.portfolio ? `- ART-04：${US_ROOT}/00-workflow/portfolio.yaml（含 PROVISIONAL claims）` : '- 单 US 模式，无批次依赖',
     '',
-    '## 8. 本轮修订指令',
+    '## 9. 本轮修订指令',
     revision
       ? `- ${revision.id}（第 ${revision.round} 轮，来自 ${revision.source}）：${revision.text}\n- 你必须逐条回应这些问题，不得缩小范围`
       : '- 无（本轮不是返工）',
     '',
-    '## 9. 硬约束',
+    '## 10. 硬约束',
     '- 不改业务代码；不越界写文件；不派发子代理；不改全局状态',
-    '- 事实源是 YAML，Markdown 是渲染件；渲染件头部必须写 source_hash = 事实源 content_hash',
+    '- 事实源是 YAML，Markdown 是人读视图（由适配器 --render 生成，不手工写）',
     '- 无证据不得断言「无影响」；写 evidence_gap 四要素（what / why_static_insufficient / would_mislead / how_to_fill）',
     '- 需求只能来自 US 原文、明确规范或人工确认；代码现状不是需求（P1）',
+    '- 返回必须含 skills_used[] / skills_skipped[]（项目技能加载留痕）',
     '',
-    '## 10. 上下文预算',
-    `- 图片：一次一张，单实例上限 30 张，读完一张立即落盘再读下一张`,
+    '## 11. 上下文预算',
+    `- 图片：一次一张，单实例上限 ${A1_MAX_IMAGES} 张，读完一张立即落盘再读下一张`,
     `- 本次任务边界：只处理 ${taskId} 负责的内容；超出预算的登记 gaps[]，不得声称「下一轮再读」`,
     '',
-    '## 11. 返回格式',
+    '## 12. 返回格式',
     '按 STAGE_SCHEMA 返回结构化摘要，≤15 行，不写散文。next 只是建议，不构成状态迁移。',
     '',
-    '## 12. 运行模式',
-    `run_mode=${RUN_MODE}，change_tier=${CHANGE_TIER}，产物 status=${ARTIFACT_STATUS}`,
-    RUN_MODE === 'draft' ? '（draft：产物不可交付，报告首行必须带 DRAFT 横幅）' : '（final：全部阻断项必须清零）',
+    '## 13. 本轮参数',
+    `change_tier=${CHANGE_TIER}，产物 status=${ARTIFACT_STATUS}（G3 通过后才 final）`,
   ].join('\n')
 }
 
-/**
- * 派发确定性取数器。
- *
- * 「按 US 编号取回正文与附件、固化快照、算哈希」没有任何判断成分，是纯 IO，
- * 因此交给 `.cac/lib/fetch.mjs` 而不是交给模型：同样的输入必然得到同样的快照
- * 与同样的哈希，重跑幂等，asset 编号可复算。模型只做需要判断的部分（读图与归属）。
- */
 async function runFetch({ force = false } = {}) {
   const argv = ['node', '<REPO_ROOT>/.cac/lib/fetch.mjs', '--us', US_ID, '--root', ROOT]
   if (SOURCE) argv.push('--source', SOURCE)
@@ -233,11 +225,7 @@ async function runFetch({ force = false } = {}) {
       '',
       `命令：${argv.join(' ')}`,
       '',
-      '纪律：',
-      '- 不得修改命令，不得自己改用别的方式取数',
-      '- 不得补充、改写或省略返回 JSON 的任何字段',
-      '- ok=false 时照实返回 errors，不要「想办法让它成功」',
-      '- 退出码 2 表示参数或基线缺失，必须原样上报交 A0 处理',
+      '纪律：不得修改命令、不得自己改用别的方式取数、不得补充改写或省略任何字段；ok=false 时照实返回 errors。',
       '',
       '返回 FETCH_SCHEMA。',
     ].join('\n'),
@@ -245,32 +233,21 @@ async function runFetch({ force = false } = {}) {
   )
 }
 
-// ── 3. 确定性校验适配器调用（Workflow 不能自己读文件）─────────────────────────
-
-/**
- * 派发校验适配器。它不是第六个专业 Subagent，也不做专业推理。
- * @param {{stage:string, applicable?:string[], extra?:string}} spec
- */
+/** 确定性校验适配器（Workflow 不能自己读文件）。它不是第六个专业 Subagent。 */
 async function runAdapter(spec) {
-  const args_ = [
-    'node', '<REPO_ROOT>/.cac/lib/verify.mjs',
-    '--us', US_ID,
-    '--root', ROOT,
-    '--stage', spec.stage,
-    '--run-mode', RUN_MODE,
-  ]
-  if (spec.applicable && spec.applicable.length > 0) args_.push('--applicable', spec.applicable.join(','))
+  const argv = ['node', '<REPO_ROOT>/.cac/lib/verify.mjs', '--us', US_ID, '--root', ROOT, '--stage', spec.stage]
+  if (spec.applicable && spec.applicable.length > 0) argv.push('--applicable', spec.applicable.join(','))
   return agent(
     [
       '你是 AWF 的确定性校验适配器执行者。你**不做专业推理**，只执行下面这条命令并原样返回它的 JSON 输出。',
       '',
-      `命令：${args_.join(' ')}`,
+      `命令：${argv.join(' ')}`,
       '',
       '纪律：',
       '- 不得默认通过；命令退出码非 0 时照实返回 passed=false 与 failures',
       '- 不得用自己的判断改写、补充或省略任何 checks 条目',
       '- 不得修改任何文件',
-      '- 命令报「无法判定」时原样返回，不要改判 PASS',
+      '- 报「无法判定」时原样返回，不要改判 PASS',
       '',
       '返回 VERIFY_SCHEMA。',
     ].join('\n'),
@@ -278,7 +255,56 @@ async function runAdapter(spec) {
   )
 }
 
-/** Preflight：base_commit、工作树、随基线推导的知识层与通道。缺失即停，不猜测补齐（PREFLIGHT_SCHEMA）。 */
+/** 渲染人读视图（ART-26 等由适配器机械生成，不手工写）。 */
+async function renderViews() {
+  return agent(
+    [
+      '你是 AWF 的确定性视图渲染执行者。执行下面命令，把可从事实源生成的人读视图写入磁盘，并原样返回 JSON：',
+      '',
+      `命令：node <REPO_ROOT>/.cac/lib/verify.mjs --us ${US_ID} --root ${ROOT} --render-all`,
+      '',
+      '纪律：不得改任何业务内容；不得写事实源；只允许视图渲染器自己写视图文件。',
+    ].join('\n'),
+    { label: '渲染人读视图（含 ART-26）', phase: '问题文档', schema: { type: 'object', properties: { rendered: { type: 'array', items: { type: 'string' } } } } },
+  )
+}
+
+/** 派发前预算断言（§2.10 / C29）：先查预算再派发。 */
+async function checkBudget({ stage, role, purpose }) {
+  return agent(
+    [
+      '你是 AWF 的确定性派发预算检查执行者。执行下面命令并原样返回 JSON：',
+      '',
+      `命令：node <REPO_ROOT>/.cac/lib/dispatch.mjs --us ${US_ID} --root ${ROOT} --check --stage ${stage} --role ${role} --purpose ${purpose}`,
+      '',
+      '纪律：allowed=false 时照实返回 reasons；不得修改任何文件。',
+    ].join('\n'),
+    { label: `预算检查 ${stage}`, phase: '编排约束', schema: DISPATCH_SCHEMA },
+  )
+}
+
+/** 记录一次派发到 ART-00.dispatches[]（每次 agent() 调用一条，返工/重试也计入）。 */
+async function recordDispatch({ stage, role, purpose, instance, round = 1, inputRefs = [], writeScope = [], result = 'produced', runId = null }) {
+  const argv = [
+    'node', '<REPO_ROOT>/.cac/lib/dispatch.mjs', '--us', US_ID, '--root', ROOT,
+    '--record', '--stage', stage, '--role', role, '--purpose', purpose,
+    '--result', result,
+  ]
+  if (instance) argv.push('--instance', instance)
+  argv.push('--round', String(round), '--input-ref', inputRefs.join(','), '--write-scope', writeScope.join(','))
+  if (runId) argv.push('--run-id', runId)
+  return agent(
+    [
+      '你是 AWF 的确定性派发记录执行者。执行下面命令并原样返回 JSON：',
+      '',
+      `命令：${argv.join(' ')}`,
+      '',
+      '纪律：不得改动命令参数；不得修改任何其他文件。',
+    ].join('\n'),
+    { label: `记录派发 ${stage}/${role}`, phase: '派发记录', schema: DISPATCH_SCHEMA },
+  )
+}
+
 async function preflight() {
   return agent(
     [
@@ -289,9 +315,9 @@ async function preflight() {
       '',
       '逐项检查并给 {id, passed, detail}：',
       '1. BASE-REPO  基线 repository 存在且含 base_commit（形如 org/repo@8f3a9c2）—— 它是唯一锚点',
-      '2. BASE-GRAPH knowledge_graph 已登记：unavailable（图谱未建）或 commit 等于 base_commit',
+      '2. BASE-GRAPH knowledge_graph 已登记：unavailable（图谱未建）或 commit 等于 base_commit / 满足 lag_policy',
       '3. BASE-CTX   platform_context（L0/L1 章节标识与 content_hash）已登记 —— 缺失则不得开始 A1（C12）',
-      '4. BASE-DOCS  documentation 已登记（无规范文档则 docs: []）',
+      '4. BASE-DOCS  documentation 已登记（无规范文档则 docs: []；只有 ACTIVE 可引用）',
       '5. BASE-SKILLS skills 版本已登记（读自 plugin.json）',
       '6. BASE-RT    runtime_channels 已登记（R1 默认 on，R2–R4 未登记即 off，不影响 A1；**不得即席探测**）',
       '7. WT-HEAD    工作树存在且 head_commit == base_commit（每个 US 一棵工作树）',
@@ -309,89 +335,85 @@ async function preflight() {
 
 // ── 4. 阶段派发 ──────────────────────────────────────────────────────────────
 
+const A1_EXTRA = `\n\n## 取数已完成（不要重做）\n正文与附件已由确定性取数器 \`fetch.mjs\` 取回并落盘：\n- \`01-source/raw.md\` —— US 原文快照（**只读**，不得改写）\n- \`01-source/assets/\` —— 附件原件（**只读**，不得改写、不得重新下载）\n- \`01-source/source-package.yaml\` —— 已含 \`source{}\`、\`assets[]\`（id/path/type/size/sha256）与空的 \`blocks[]\`\n\n**你只做判断，不做取数**：不要重新下载附件、不要重写快照、不要改 assets[] 的 id 与 path。\n你补的是这些（\`pending_agent_completion\` 里列的同一份清单）：\n1. 逐张读图，为每个 \`type=image\` 的资产写 \`kind\` / \`parse_status\` / \`text\`（逐字照录）/ \`description\`（客观描述）/ \`backend_signals\` / \`confidence\` / \`missing_parts\`\n2. 划分 \`blocks[]\` 内容块并判定每个块的 \`scope\`（backend/shared/frontend/out_of_scope/unknown）；图内后端信号必须单独成块\n3. 写 \`excluded[]\`（frontend / out_of_scope 必须给理由）\n4. 登记 \`gaps[]\`：缺什么、为什么静态不够、会导致什么误判、建议怎么补；\`blocking: true\` 表示**阻断 G1**，不是阻断 Workflow；继续落盘，不要停下来问人\n5. 全部补完后**删除 \`pending_agent_completion\` 字段**——它代表「本阶段未完成」\n\n未读到/读不出的图片：写 \`parse_status\` + \`missing_parts\` + \`GAP\`，继续，不要 BLOCKED。`
+
 /**
- * 派发 A1。
- *
- * 两段，职责分明：
- *   1. **取数与固化（代码）**：fetch.mjs 按 US 编号取回正文与附件、写快照、算哈希、
- *      分配 ASSET 编号、产出 ART-10 骨架。纯 IO、无判断、幂等可复算。
- *   2. **识读与归属（子代理）**：读图、text/description 分离、划内容块、判前后端归属、
- *      登记缺口。这些必须判断，所以留给人格化的 A1。
- *
- * 图片超过 30 张时按不重叠附件集合拆分多个并行实例。A1 不能自行续派，
- * 也不能声称「下一轮再读」。
+ * 派发 A1。图片超过 30 张时由 WF1 拆分不重叠附件集合：并行实例数 ≤4；
+ * 超过 120 张不再拆实例、改为分批串行；未覆盖图片登记 GAP。
+ * A1 不能自行续派，也不能声称「下一轮再读」。
  */
 async function dispatchA1({ assetsTotal, revision }) {
-  const shards = Math.max(1, Math.ceil(assetsTotal / 30))
+  const total = Number(assetsTotal ?? 0)
+  let shards = Math.max(1, Math.ceil(total / A1_MAX_IMAGES))
+  // 并行实例 ≤4；>120 张时不再拆新实例（改为该实例分批串行，4 次是预算上限）
+  if (total > A1_SERIAL_THRESHOLD) shards = Math.min(4, shards)
+  const capped = Math.min(shards, DISPATCH_BUDGET.A1)
+  // 多个分片需要 1 次 A1 专业归并（计入 A1 预算），因此分片实例最多 3 个
+  const maxShards = capped > 1 ? Math.min(capped, DISPATCH_BUDGET.A1 - 1) : 1
+  const count = Math.max(1, maxShards)
   const tasks = []
-  for (let i = 0; i < shards; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     const taskId = `wf1-a1-${String(i + 1).padStart(3, '0')}`
-    // 取数已由 fetch.mjs 完成：分片只写自己的识读卡，绝不写快照与 assets（只读）
-    const scope = shards === 1
-      ? ['01-source/source-package.yaml']
-      : [`01-source/shards/${taskId}.yaml`]
-    tasks.push({ taskId, scope, shard: shards === 1 ? null : `${i + 1}/${shards}` })
+    const scope = count === 1 ? ['01-source/source-package.yaml'] : [`01-source/shards/${taskId}.yaml`]
+    tasks.push({ taskId, scope, shard: count === 1 ? null : `${i + 1}/${count}` })
   }
 
-  const results = await parallel(
-    tasks.map((t) => () =>
-      agent(
-        assemblePrompt({
-          stage: 'A1',
-          taskId: t.taskId,
-          instance: t.shard,
-          writeScope: t.scope,
-          inputs: [],
-          skills: ['cac-requirement-fetch', 'cac-doc-writing'],
-          checks: ['C13', 'C14'],
-          revision,
-        }) +
-          `\n\n## 取数已完成（不要重做）\n正文与附件已由确定性取数器 `fetch.mjs` 取回并落盘：\n- `01-source/raw.md` —— US 原文快照（**只读**，不得改写）\n- `01-source/assets/` —— 附件原件（**只读**，不得改写、不得重新下载）\n- `01-source/source-package.yaml` —— 已含 `source{}`、`assets[]`（id/path/type/size/sha256）与空的 `blocks[]`\n\n**你只做判断，不做取数**：不要重新下载附件、不要重写快照、不要改 assets[] 的 id 与 path。\n你补的是这些（`pending_agent_completion` 里列的同一份清单）：\n1. 逐张读图，为每个 `type=image` 的资产写 `kind` / `parse_status` / `text` / `description` / `confidence`\n2. 从图与正文中提取 `backend_signals`，并填 `related_blocks`\n3. 划分 `blocks[]` 内容块并判定每个块的 `scope` 与 `location`\n4. 写 `excluded[]`（frontend / out_of_scope 必须给理由）\n5. 登记 `gaps[]`\n6. 全部补完后**删除 `pending_agent_completion` 字段**——它代表「本阶段未完成」\n\n取不到同一份原文时不要自己找：直接上报，由 A0 处理取数源配置。` +
-          (t.shard
-            ? `\n\n## 分片约束\n你只负责第 ${t.shard} 份附件集合。**只写** 01-source/shards/${t.taskId}.yaml（识读卡 + 你负责的那部分 blocks），\n**不得写** source-package.yaml（由归并实例统一合并），不得改 raw.md 与 assets/。\n不得读其他分片的附件，不得声称「下一轮再读」。未覆盖的附件登记 gaps[]。`
-            : ''),
-        { label: `A1 ${t.shard ?? '取回与识读'}`, phase: 'A1 需求获取', schema: STAGE_SCHEMA },
-      ),
-    ),
-  )
+  async function callA1(t, purpose = 'produce') {
+    const budget = await checkBudget({ stage: 'A1', role: 'A1', purpose })
+    if (budget && budget.allowed === false) return { skipped: true, reasons: budget.reasons ?? [] }
+    const prompt = assemblePrompt({
+      stage: 'A1',
+      taskId: t.taskId,
+      instance: t.shard,
+      writeScope: t.scope,
+      inputs: [],
+      skills: ['cac-requirement-fetch', 'cac-doc-writing'],
+      checks: ['C13', 'C14'],
+      revision,
+    }) + A1_EXTRA +
+      (t.shard
+        ? `\n\n## 分片约束\n你只负责第 ${t.shard} 份附件集合。**只写** 01-source/shards/${t.taskId}.yaml（识读卡 + 你负责的那部分 blocks），\n**不得写** source-package.yaml（由 A1 归并实例统一合并），不得改 raw.md 与 assets/。\n不得读其他分片的附件，不得声称「下一轮再读」。未覆盖的附件登记 gaps[]。`
+        : '') +
+      (total > A1_MAX_IMAGES
+        ? `\n\n## 图片预算与分批\n单实例如图超过 ${A1_MAX_IMAGES} 张时按「正文直接引用 → 流程图/原型/表格 → 装饰图」排序分批处理；超过 ${A1_SERIAL_THRESHOLD} 张时不在本实例继续新读，未读部分必须登记 gaps[]（不得因超预算整体跳过）。`
+        : '')
+    const r = await agent(prompt, { label: `A1 ${t.shard ?? '取回与识读'}`, phase: 'A1 需求获取', schema: STAGE_SCHEMA })
+    await recordDispatch({
+      stage: 'A1', role: 'A1', purpose,
+      instance: t.shard ?? 'main',
+      round: revision?.round ?? 1,
+      inputRefs: ['ART-10'],
+      writeScope: t.scope,
+      result: r ? 'produced' : 'null',
+    })
+    return r
+  }
 
-  // null 按未产出处理，重试一次
+  const results = await parallel(tasks.map((t) => () => callA1(t)))
   const retried = []
   for (let i = 0; i < results.length; i += 1) {
-    if (results[i]) {
-      retried.push(results[i])
-      continue
-    }
-    const t = tasks[i]
-    const again = await agent(
-      assemblePrompt({
-        stage: 'A1',
-        taskId: `${t.taskId}-retry`,
-        instance: t.shard,
-        writeScope: t.scope,
-        inputs: [],
-        skills: ['cac-requirement-fetch', 'cac-doc-writing'],
-        checks: ['C13', 'C14'],
-        revision,
-      }) + `\n\n## 取数已完成（不要重做）\n正文与附件已由确定性取数器 `fetch.mjs` 取回并落盘：\n- `01-source/raw.md` —— US 原文快照（**只读**，不得改写）\n- `01-source/assets/` —— 附件原件（**只读**，不得改写、不得重新下载）\n- `01-source/source-package.yaml` —— 已含 `source{}`、`assets[]`（id/path/type/size/sha256）与空的 `blocks[]`\n\n**你只做判断，不做取数**：不要重新下载附件、不要重写快照、不要改 assets[] 的 id 与 path。\n你补的是这些（`pending_agent_completion` 里列的同一份清单）：\n1. 逐张读图，为每个 `type=image` 的资产写 `kind` / `parse_status` / `text` / `description` / `confidence`\n2. 从图与正文中提取 `backend_signals`，并填 `related_blocks`\n3. 划分 `blocks[]` 内容块并判定每个块的 `scope` 与 `location`\n4. 写 `excluded[]`（frontend / out_of_scope 必须给理由）\n5. 登记 `gaps[]`\n6. 全部补完后**删除 `pending_agent_completion` 字段**——它代表「本阶段未完成」\n\n取不到同一份原文时不要自己找：直接上报，由 A0 处理取数源配置。`,
-      { label: `A1 ${t.shard ?? ''} 重试`, phase: 'A1 需求获取', schema: STAGE_SCHEMA },
-    )
-    retried.push(again)
+    const r = results[i]
+    if (r && !r.skipped) { retried.push(r); continue }
+    if (r && r.skipped) { retried.push(null); continue }
+    const again = await callA1({ ...tasks[i], taskId: `${tasks[i].taskId}-retry` })
+    retried.push(again && !again.skipped ? again : null)
   }
-
+  // 每个分片空返回重试一次（同输入最多重试 1 次，两次都空则 BLOCKED）
   const ok = retried.filter(Boolean)
   const failedTasks = tasks.filter((_, i) => !retried[i]).map((t) => t.taskId)
   return { results: ok, failedTasks, shards: tasks.length }
 }
 
-/** 多个 A1 分片返回后：检测重复与缺失，必要时派发同角色汇总实例。 */
+/** 多个 A1 分片返回后：A1 做必要的专业归并（A1 预算内，不额外增派其他角色）。 */
 async function mergeA1Shards(results, failedTasks) {
   if (results.length <= 1 && failedTasks.length === 0) return results[0] ?? null
-  return agent(
+  const budget = await checkBudget({ stage: 'A1', role: 'A1', purpose: 'produce' })
+  if (budget && budget.allowed === false) return results[0] ?? null
+  const r = await agent(
     [
-      '你是 AWF 的 A1 汇总实例（同角色）。多个 A1 分片各自写了识读卡，现在做**专业归并**：',
+      '你是 AWF 的 A1 归并实例。多个 A1 分片各自写了识读卡，现在做**专业归并**：',
       '',
-      `分片返回：${JSON.stringify(results.map((r) => ({ taskId: r.taskId, files: r.files, assets_total: r.assets_total, assets_parsed: r.assets_parsed, blocked: r.blocked })))}`,
+      `分片返回：${JSON.stringify(results.map((x) => ({ taskId: x.taskId, files: x.files, assets_total: x.assets_total, assets_parsed: x.assets_parsed, blocked: x.blocked })))}`,
       failedTasks.length > 0 ? `未产出的分片：${failedTasks.join(', ')}（必须登记 GAP，不得当作已完成）` : '全部分片均已产出',
       '',
       `输入：${US_ROOT}/01-source/shards/*.yaml`,
@@ -401,40 +423,58 @@ async function mergeA1Shards(results, failedTasks) {
       '- 合并识读卡，保留每张图的 text（逐字照录）与 description（客观描述），不得改写或概括 text',
       '- 图内后端信号（接口路径/字段名/枚举值/错误码/状态机）必须单独成块并归 backend 或 shared',
       '- 内容块 ID 不得复用或改义；追加只能接续编号',
-      '- 未覆盖的附件登记 gaps[]，写清缺什么、影响哪些块',
+      '- 未覆盖的附件登记 gaps[]（blocking 表示阻断 G1，不是阻断 WF1）',
       '- 你不做需求解释（那是 A2），不判技术影响（那是 A3）',
       '',
       '返回 STAGE_SCHEMA。',
     ].join('\n'),
     { label: 'A1 专业归并', phase: 'A1 需求获取', schema: STAGE_SCHEMA },
   )
+  await recordDispatch({
+    stage: 'A1', role: 'A1', purpose: 'produce', instance: 'merge',
+    inputRefs: ['ART-10'], writeScope: ['01-source/source-package.yaml'], result: r ? 'produced' : 'null',
+  })
+  return r ?? null
 }
 
 async function dispatchA2({ revision, answers }) {
-  const inputs = ['01-source/source-package.yaml（ART-10，冻结版本，含 backend_scope 段）']
+  const budget = await checkBudget({ stage: 'A2', role: 'A2', purpose: revision ? 'revise' : 'produce' })
+  if (budget && budget.allowed === false) return null
+  const inputs = [
+    '01-source/source-package.yaml（ART-10，冻结版本，含 backend_scope 段）',
+    '01-source/raw.md（只读快照，仅作为来源核对）',
+  ]
   const extra = answers
     ? [
         '',
-        '## 人工答复（A0 已记录，恢复本轮）',
+        '## 人工答复（A0 已记录，恢复本轮；来自 G1 的 ART-26 回收）',
         JSON.stringify(answers, null, 2),
         '',
         '把答复转成规则、AC 或 DEC：确认项改 decision_status=confirmed 且 source.type=human；',
-        '仍未决的保持 pending 并列入待定清单。你不得自行确认推断项。',
-        '生成新版本 A2-00N（版本 +1），旧版本标 SUPERSEDED，不得原地覆盖。',
+        '仍未决的保持 pending 并列入待定清单（deferred[] 必须有 owner 与 due）。你不得自行确认推断项。',
+        '生成新版本 A2-00N（版本 +1），旧版本标 SUPERSEDED，不得原地覆盖；ART-20 与 ART-25 同属 A2 bundle、版本相同。',
       ].join('\n')
     : ''
-  return agent(
+  const scope = ['02-requirement/requirement-package.yaml', '02-requirement/acceptance-criteria.yaml']
+  const r = await agent(
     assemblePrompt({
       stage: 'A2',
       taskId: 'wf1-a2-001',
-      writeScope: ['02-requirement/requirement-package.yaml', '02-requirement/requirement-clarification.md', '02-requirement/decision-log.yaml'],
+      writeScope: scope,
       inputs,
       skills: ['cac-doc-writing', 'cac-legacy-saas'],
-      checks: ['C01', 'C02'],
+      checks: ['C01', 'C02', 'C19', 'C26'],
       revision,
-    }) + extra,
-    { label: 'A2 澄清与结构化', phase: 'A2 需求澄清', schema: STAGE_SCHEMA },
+    }) +
+      '\n\n## V6 产物要求\n- 产出 ART-20 requirement-package.yaml：rules[]、decisions[]、deferred[]、open_questions[]（含 owner / consequence_if_unanswered / suggested_options）、conflicts[]、baseline_behavior[]、scope_errors[]\n- 产出独立 ART-25 acceptance-criteria.yaml：全部 AC（id / rule_ids / title / level / preconditions[] / steps[] / then[]{assertion_kind, target, expected} / automatable / test_hint{class,method,framework} / non_automatable_reason / manual_verification / uncertainty）\n- 不要写 acceptance_criteria 到 ART-20；不要写 Markdown 视图（ART-21/ART-26 由适配器渲染）\n- 不确定项一律落盘成 OQ/CONFLICT/deferred，不要停下来问人' +
+      extra,
+    { label: 'A2 需求结构化', phase: 'A2 需求结构化', schema: STAGE_SCHEMA },
   )
+  await recordDispatch({
+    stage: 'A2', role: 'A2', purpose: revision ? 'revise' : 'produce', instance: 'main',
+    round: revision?.round ?? 1, inputRefs: ['ART-10'], writeScope: scope, result: r ? 'produced' : 'null',
+  })
+  return r ?? null
 }
 
 // ── 5. 主流程 ────────────────────────────────────────────────────────────────
@@ -448,7 +488,6 @@ if (DRY_RUN) {
     status: 'stopped',
     stop: 'dry_run',
     usId: US_ID,
-    runMode: RUN_MODE,
     preflight: pre,
     next: pre?.ready ? '去掉 dryRun 后重新执行以开始 A1' : '按 preflight.failures 补齐人工基线',
   }
@@ -456,10 +495,7 @@ if (DRY_RUN) {
 
 const pre = await preflight()
 push({ stage: 'A0', phase: 'Preflight', detail: pre ? `ready=${pre.ready}，state=${pre.state}` : 'Preflight 返回空' })
-
-if (!pre) {
-  return { status: 'error', error: 'Preflight 返回空，未做任何推进', log }
-}
+if (!pre) return { status: 'error', error: 'Preflight 返回空，未做任何推进', log }
 if (!pre.ready) {
   return {
     status: 'stopped',
@@ -480,14 +516,8 @@ let a1 = null
 if (RESUME_FROM !== 'A2') {
   actions += 1
   const revision = A.revision ?? null
-
-  // ── A1 第一步：确定性取数（代码，不是模型）──
-  // 取回正文/附件、写快照、算哈希、分配 ASSET 编号、产出 ART-10 骨架。
-  // 这一步没有判断成分，交给代码才能保证幂等与可复算。
   const fetched = await runFetch({ force: A.forceFetch === true })
-  if (!fetched) {
-    return { status: 'error', error: 'A1 取数器返回空（模型未返回结构化结果），未做任何推进', log }
-  }
+  if (!fetched) return { status: 'error', error: 'A1 取数器返回空（模型未返回结构化结果），未做任何推进', log }
   push({
     stage: 'A1',
     phase: 'A1 取数',
@@ -509,7 +539,6 @@ if (RESUME_FROM !== 'A2') {
     }
   }
 
-  // ── A1 第二步：识读与归属（子代理，只做判断）──
   const first = await dispatchA1({ assetsTotal: Number(fetched.assets_total ?? 0), revision })
   if (first.failedTasks.length > 0) {
     return {
@@ -524,9 +553,7 @@ if (RESUME_FROM !== 'A2') {
     }
   }
   a1 = await mergeA1Shards(first.results, first.failedTasks)
-  if (!a1) {
-    return { status: 'error', error: 'A1 归并返回空，未做任何推进', log }
-  }
+  if (!a1) return { status: 'error', error: 'A1 归并返回空，未做任何推进', log }
   push({ stage: 'A1', phase: 'A1 需求获取', detail: `bundle=${a1.bundleId} v${a1.version}，附件 ${a1.assets_parsed ?? '?'}/${a1.assets_total ?? '?'} 已识读` })
 
   if (actions >= MAX_ACTIONS) {
@@ -550,18 +577,7 @@ if (RESUME_FROM !== 'A2') {
       log,
     }
   }
-  if ((a1.blocked ?? []).length > 0) {
-    return {
-      status: 'stopped',
-      stop: 'BLOCKED',
-      usId: US_ID,
-      state: 'BLOCKED',
-      reason: `A1 存在影响后端判断的获取缺口：${a1.blocked.join('；')}`,
-      stateAfterSuggested: 'BLOCKED',
-      next: 'A0 组织补料（图片/附件/权限）；恢复点 A1_RUNNING',
-      log,
-    }
-  }
+  // V6：A1 的 gaps（包括 blocking: true）不是停点——继续到 A2，问题由 ART-26 带到 G1
 }
 
 // ── A2 ──
@@ -583,7 +599,7 @@ if (!a2) {
     log,
   }
 }
-push({ stage: 'A2', phase: 'A2 需求澄清', detail: `bundle=${a2.bundleId} v${a2.version}` })
+push({ stage: 'A2', phase: 'A2 需求结构化', detail: `bundle=${a2.bundleId} v${a2.version}` })
 
 const v2 = await runAdapter({ stage: 'A2' })
 push({ stage: 'A2', phase: 'A2 机械校验', detail: v2 ? `passed=${v2.passed}；${(v2.checks ?? []).map((c) => `${c.id}:${c.passed ? 'ok' : 'FAIL'}`).join(' ')}` : '校验返回空' })
@@ -595,16 +611,15 @@ if (!v2.passed) {
     stop: 'NEED_REWORK',
     usId: US_ID,
     state: 'A2_RUNNING',
-    reason: 'C01/C02 未通过：规则无 AC 覆盖，或推断被当成已确认需求',
+    reason: 'C01/C02/C19/C26 未通过：规则无 AC 覆盖、推断被当成已确认需求或 AC 不可断言',
     failures: v2.failures,
     pendingHuman: v2.pendingHuman ?? [],
     stateAfterSuggested: 'A2_RUNNING',
-    next: 'WF1 内部返工 A2；范围归属错误则回 A1_RUNNING（T7）',
+    next: 'WF1 内部返工 A2；范围归属错误则回 A1_RUNNING（T5）',
     log,
   }
 }
 
-// 范围归属错误：WF1 内部返工，不跨 Workflow
 if ((a2.scope_errors ?? []).length > 0) {
   return {
     status: 'stopped',
@@ -618,53 +633,23 @@ if ((a2.scope_errors ?? []).length > 0) {
   }
 }
 
-// ── 停点 ──
-const openBlockingOq = (a2.open_questions ?? []).filter((q) => q.blocking === true && q.status === 'open')
-const needHuman = [...(a2.needHuman ?? []), ...(a1?.needHuman ?? [])]
-
-if (openBlockingOq.length > 0 || needHuman.length > 0) {
-  return {
-    status: 'stopped',
-    stop: 'NEED_HUMAN',
-    usId: US_ID,
-    state: 'A2_RUNNING',
-    orchestration: 'WF1_WAITING_HUMAN',
-    reason: '存在阻断性待确认问题：WF1 不能阻塞等人，返回停点由 A0 向人提问',
-    openQuestions: openBlockingOq,
-    needHuman,
-    pendingHuman: v2.pendingHuman ?? [],
-    stateAfterSuggested: 'A2_RUNNING',
-    next: 'A0 把 OQ 转成用户问题并记录真实答复；用 args.answers 显式恢复本 Workflow（未回复、超时、沉默均不等于通过）',
-    log,
-  }
-}
-
-if (RUN_MODE === 'draft') {
-  return {
-    status: 'stopped',
-    stop: 'DRAFT_READY',
-    usId: US_ID,
-    state: 'A2_RUNNING',
-    orchestration: 'WF1_WAITING_HUMAN',
-    reason: 'draft 模式：只产生不可交付的草稿需求基线，不进 G1',
-    artifacts: { a1: a1 ? { bundleId: a1.bundleId, version: a1.version } : null, a2: { bundleId: a2.bundleId, version: a2.version } },
-    pendingHuman: v2.pendingHuman ?? [],
-    stateAfterSuggested: 'A2_RUNNING',
-    next: 'A0 启动 WF2（标记未评审）；需要可交付结果时改 runMode=final 重走 G1',
-    log,
-  }
-}
+// ── 渲染 ART-26 问题文档（机械投影），然后唯一出口 WAITING_G1 ──
+const rendered = await renderViews()
+push({ stage: 'A2', phase: '问题文档', detail: rendered ? `已渲染：${(rendered.rendered ?? []).join(', ')}` : '渲染器返回空' })
 
 return {
   status: 'stopped',
   stop: 'WAITING_G1',
   usId: US_ID,
   state: 'WAITING_G1',
-  orchestration: 'WF1_WAITING_HUMAN',
-  reason: 'A1/A2 通过机械校验，需求基线待 G1 人工确认',
-  artifacts: { a1: a1 ? { bundleId: a1.bundleId, version: a1.version } : null, a2: { bundleId: a2.bundleId, version: a2.version } },
+  reason: 'A1/A2 通过机械校验，ART-26 问题文档已渲染；需求与 AC 待 G1 人工确认（A1/A2 中途不停点）',
+  artifacts: {
+    a1: a1 ? { bundleId: a1.bundleId, version: a1.version } : null,
+    a2: { bundleId: a2.bundleId, version: a2.version },
+    art26: '02-requirement/open-questions.md',
+  },
   pendingHuman: v2.pendingHuman ?? [],
   stateAfterSuggested: 'WAITING_G1',
-  next: 'A0 加载 cac-gate 展示 G1 十条阻断项与待决策项；记录实名决定后由 A2 生成确认版本，再启动 WF2',
+  next: 'A0 加载 cac-gate 展示 G1 十一条阻断项、ART-26 问题文档与待决策项；回收答复到 ART-00.answers[] 并重渲染 ART-26；G1 APPROVED 后执行 B0（lib/baseline.mjs）再启动 WF2',
   log,
 }

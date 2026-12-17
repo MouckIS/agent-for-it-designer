@@ -1,18 +1,18 @@
-# AWF 配置根 —— 路径与默认值的唯一事实源
+# AWF V6 配置根 —— 路径与默认值的唯一事实源
 #
 # 登记范围：
-#   上下文装配 12 项 / 规范库元数据 / 图片预算 / 独立性下限 /
-#   轮次上限 / 门禁 SLA / 增量重跑 / 异常总表
+#   上下文装配 13 项 / 规范库元数据 / 图片预算 / 独立性下限 /
+#   派发预算 / 终止配置 / 门禁 SLA / 增量重跑 / 异常总表 / AC 契约 / 项目技能 / 基线冻结
 #
 # 规则：
 #   1. 本文件是路径与默认值的**唯一**登记处。脚本、子代理 prompt、技能正文只能引用键名，
 #      不得复制路径字符串——复制即产生第二个事实源。
 #   2. 本文件缺失或解析失败不是「降级」，是缺陷：Preflight 判 fail，不得开始 A1。
 #   3. 新增一个可配置项 = 加一行；新增一个配置文件 = 加一行键。本文件不做逻辑判断，只是数据。
-#   4. `run_mode` 没有默认值：它是风险态度而非技术参数，必须由人每次显式给出。
+#   4. 门禁恒为必需：任何「这次跑松一点」只能通过 change_tier 表达深度裁剪，且降级必须人工确认。
 
 kind: cac-config
-version: 1
+version: 2
 
 # ── 1. 路径 ──────────────────────────────────────────────────────────────────
 #
@@ -53,19 +53,19 @@ paths:
   # ── 领域技能 ──
   skills.cac-workflow:
     path: .cac/skills/cac-workflow/SKILL.md
-    stores: 状态机、产物协议、C01–C20、门禁、上下文装配、编排规则
+    stores: 状态机、产物协议、C01–C29、门禁、上下文装配、编排规则
     readers: [A0, A1, A2, A3, A4, A5]
     missing: block-stage
 
   skills.cac-doc-writing:
     path: .cac/skills/cac-doc-writing/SKILL.md
-    stores: 双产物纪律与五类产物模板
+    stores: 双产物纪律与五类产物模板（含 ART-25 验收标准模板）
     readers: [A1, A2, A3, A4, A5]
     missing: block-stage
 
   skills.cac-evidence-retrieval:
     path: .cac/skills/cac-evidence-retrieval/SKILL.md
-    stores: 三级检索阶梯、证据七型、evidence_gap 四要素
+    stores: 三级检索阶梯、证据八型、evidence_gap 四要素、分析十步、双中枢
     readers: [A3, A4, A5]
     missing: block-stage
 
@@ -95,7 +95,7 @@ paths:
 
   skills.cac-design-review:
     path: .cac/skills/cac-design-review/SKILL.md
-    stores: 八层评审标准、问题分级、修订指令格式
+    stores: 八层评审标准、AC 可验证性复核、问题分级、修订指令格式
     readers: [A5]
     missing: block-stage
 
@@ -111,6 +111,61 @@ paths:
     readers: [A3, A4, A5]
     missing: check-fail
 
+  # ── 项目通用代码技能（project-*，§3.10；本版只预留槽位，未建设）──
+  skills.project-index:
+    path: .cac/skills/project-index/SKILL.md
+    stores: 项目技能索引：回答这个 US 应加载哪几个 project-* 技能
+    readers: [A0, A1, A2, A3, A4, A5]
+    missing: evidence-gap
+
+  skills.project-starter:
+    path: .cac/skills/project-starter/SKILL.md
+    stores: 项目技能槽位 1：自研 Starter 与自动装配
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+
+  skills.project-web:
+    path: .cac/skills/project-web/SKILL.md
+    stores: 项目技能槽位 2：Web 层约定（统一返回体/全局异常/参数校验）
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+
+  skills.project-tenant:
+    path: .cac/skills/project-tenant/SKILL.md
+    stores: 项目技能槽位 3：多租户与上下文传递
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+
+  skills.project-persistence:
+    path: .cac/skills/project-persistence/SKILL.md
+    stores: 项目技能槽位 4：持久层用法、分页、审计字段、逻辑删除
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+
+  skills.project-integration:
+    path: .cac/skills/project-integration/SKILL.md
+    stores: 项目技能槽位 5：MQ 生产消费、Feign、重试与幂等
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+
+  skills.project-observability:
+    path: .cac/skills/project-observability/SKILL.md
+    stores: 项目技能槽位 6：日志规范、Trace、指标、审计切面
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+
+  skills.project-testing:
+    path: .cac/skills/project-testing/SKILL.md
+    stores: 项目技能槽位 7：测试基类、Mock 约定、数据准备（与 ART-25 对接）
+    readers: [A2, A4, A5]
+    missing: evidence-gap
+
+  skills.project-conventions:
+    path: .cac/skills/project-conventions/SKILL.md
+    stores: 项目技能槽位 8：编码与命名规范、包结构、错误码表
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+
   # ── 操作技能（仅主线程/A0 加载）──
   skills.cac-start:
     path: .cac/skills/cac-start/SKILL.md
@@ -120,25 +175,25 @@ paths:
 
   skills.cac-run:
     path: .cac/skills/cac-run/SKILL.md
-    stores: 按状态机推进，停在门禁/等待/阻断
+    stores: 按 18 状态推进，停在门禁/等待/阻断/终止
     readers: [A0]
     missing: block-stage
 
   skills.cac-gate:
     path: .cac/skills/cac-gate/SKILL.md
-    stores: G1/G2/G3 人工门禁：阻断项、待决策项、审批记录
+    stores: G1/G2/G3 人工门禁：阻断项、待决策项、审批记录；G1 通过后启动 B0
     readers: [A0]
     missing: block-stage
 
   skills.cac-status:
     path: .cac/skills/cac-status/SKILL.md
-    stores: 状态、版本、失效、C 规则结果、下一步（只读）
+    stores: 状态、版本、基线冻结、失效、C 规则结果、派发计数、下一步（只读）
     readers: [A0]
     missing: block-stage
 
   skills.cac-rerun:
     path: .cac/skills/cac-rerun/SKILL.md
-    stores: 增量重跑：判定变化类别、标失效、重置门禁
+    stores: 增量重跑：判定变化类别、标失效、重置门禁、REBASELINE 重过 B0
     readers: [A0]
     missing: block-stage
 
@@ -151,20 +206,38 @@ paths:
   # ── 编排 ──
   workflow.wf1:
     path: .cac/workflows/wf1-requirement.js
-    stores: WF1 固定编排：A1 → A2 → G1 停点
+    stores: WF1 固定编排：A1 → A2 → 问题文档 → G1 停点（A1/A2 不停点）
     readers: [A0]
     missing: block-stage
 
   workflow.wf2:
     path: .cac/workflows/wf2-design.js
-    stores: WF2 固定编排：A3 → G2 → A4 → A5 → G3 停点
+    stores: WF2 固定编排：入口 C28 → A3 → G2 → A4 → A5 → G3，超限 TERMINATED
     readers: [A0]
     missing: block-stage
 
   adapter.verify:
     path: .cac/lib/verify.mjs
-    stores: 确定性校验适配器（C01–C20、sha256、ART-43）
+    stores: 确定性校验适配器（C01–C29、sha256、ART-43、视图渲染）
     readers: [A0, WF1, WF2]
+    missing: block-stage
+
+  adapter.fetch:
+    path: .cac/lib/fetch.mjs
+    stores: 确定性取数器（A1 第一步，纯 IO，不猜判断字段）
+    readers: [WF1, A1]
+    missing: block-stage
+
+  adapter.baseline:
+    path: .cac/lib/baseline.mjs
+    stores: B0 需求基线冻结（入口校验、baseline_id、哈希、ART-05、启动清单）
+    readers: [A0, WF2]
+    missing: block-stage
+
+  adapter.dispatch:
+    path: .cac/lib/dispatch.mjs
+    stores: 派发记录写入与派发前预算检查（ART-00.dispatches[]）
+    readers: [WF1, WF2, A0]
     missing: block-stage
 
   # ── 子代理 ──
@@ -202,25 +275,31 @@ paths:
 
   template.requirement:
     path: .cac/skills/cac-doc-writing/references/requirement-template.md
-    stores: ART-20 模板（含 decisions[]；ART-21 视图由 --render 生成）
+    stores: ART-20 模板（含 decisions[]/deferred[]；ART-21/ART-26 视图由 --render 生成）
     readers: [A2]
+    missing: fallback-skeleton
+
+  template.acceptance:
+    path: .cac/skills/cac-doc-writing/references/acceptance-template.md
+    stores: ART-25 模板（TDD 契约：then[] + assertion_kind + test_hint）
+    readers: [A2, A4, A5]
     missing: fallback-skeleton
 
   template.impact:
     path: .cac/skills/cac-doc-writing/references/impact-template.md
-    stores: ART-30 模板（含 impacts[].evidence[]；ART-31 视图由 --render 生成）
+    stores: ART-30 模板（含 impacts[].evidence[]/biz_impact/external_actors/data_contracts/unmodeled）
     readers: [A3]
     missing: fallback-skeleton
 
   template.design:
     path: .cac/skills/cac-doc-writing/references/design-template.md
-    stores: ART-40 模板（含 adrs[] 与 file_changes[]；ART-41 视图由 --render 生成）
+    stores: ART-40 模板（含 adrs[]、file_changes[].kind/seq、ac_test_mapping[]；ART-41 视图由 --render 生成）
     readers: [A4]
     missing: fallback-skeleton
 
   template.review:
     path: .cac/skills/cac-doc-writing/references/review-template.md
-    stores: ART-50 模板（含 revision_instructions[]；ART-51 视图由 --render 生成）
+    stores: ART-50 模板（含 ac_verification[]、revision_instructions[]；ART-51 视图由 --render 生成）
     readers: [A5]
     missing: fallback-skeleton
 
@@ -235,10 +314,9 @@ paths:
 # ── 2. 默认值 ────────────────────────────────────────────────────────────────
 #
 # 优先级（低 → 高）：内建默认 → 本文件 → US 级 ART-01。
-# 唯一例外：run_mode 没有默认值，缺失即拒绝启动。
+# 不存在的键不得回落成"默认放行"。
 
 defaults:
-  run_mode: null          # null = 必须由人给，不是「取代码默认」
   change_tier: T1
   max_actions: 8
   max_actions_cap: 20
@@ -277,9 +355,10 @@ change_tier:
     a5_full_eight_layers: true
     g3_architect_required: true
 
-# 图片预算 / A5 独立性下限 / 文件变更规模阈值
+# 图片预算 / A5 独立性下限 / 文件变更规模阈值 / 派发预算（§2.11）
 budgets:
   a1_images_per_instance: 30
+  a1_images_serial_threshold: 120
   a5_independent_queries_min: 10
   a5_mandatory_caller_queries_min: 1
   a5_contract_consumer_queries_min: 1
@@ -287,6 +366,15 @@ budgets:
   a5_config_queries_min: 1
   file_changes_max: 25
   new_files_max: 3
+  dispatch:
+    per_us: 24
+    per_stage:
+      A1: 4
+      A2: 1
+      A3: 6
+      A4: 3
+      A5: 1
+      B0: 0
 
 # 证据数量下限
 evidence:
@@ -301,13 +389,20 @@ evidence:
   # 缺口占比上限：超过此比例必须 BLOCKED
   gap_ratio_limit: 0.3
 
-# 轮次与重试上限
+# 轮次与重试上限（V6 收敛：唯一返工计数器 + 独立门禁退回计数，§3.7 / §10.7）
 limits:
-  baseline_rerun: 1
-  impact_rerun: 1
-  revision_round: 2
-  evidence_retry: 2
+  wf2_rework_round: 3
+  g1_rejection: 3
+  g2_rejection: 3
+  g3_rejection: 2
   agent_null_retry: 1
+
+# 终止配置（§14.4）：超限不是 BLOCKED 暂停，是 TERMINATED + ART-53（终态，无出边）
+termination:
+  on_rework_exceeded: terminate
+  report: ART-53
+  notify: []
+  preserve_partial: true
 
 # 门禁 SLA（工作日）。超时只提醒升级，绝不自动通过。
 gate_sla:
@@ -324,23 +419,78 @@ gate_sla:
     escalate_after_days: 5
     escalate_to: 技术负责人
 
-# 变化分类 → 重跑范围与重置门禁（与 cac-rerun / gates-and-checks 的口径一致，不另立一套）
+# 变化分类 → 重跑范围、重置门禁与是否重过 B0（§13.6）
 change_classes:
-  source:      { rerun_from: A1, gates: [G1, G2, G3] }
-  a1_scope:    { rerun_from: A1, gates: [G1, G2, G3] }
-  a2_rules:    { rerun_from: A2, gates: [G1, G2, G3] }
-  a2_decision: { rerun_from: A2, gates: [G1, G2, G3] }
-  a2_text:     { rerun_from: null, gates: [], render_only: true }
-  a3_impacts:  { rerun_from: A3, gates: [G2, G3] }
-  a3_text:     { rerun_from: null, gates: [], render_only: true }
-  a4_design:   { rerun_from: A4, gates: [G3] }
-  a5_review:   { rerun_from: A5, gates: [G3] }
-  checklist:   { rerun_from: per-check, gates: [per-stage] }
-  code:        { rerun_from: A3, gates: [G2, G3] }
-  none:        { rerun_from: null, gates: [] }
+  source:
+    rerun_from: A1
+    gates: [G1, G2, G3]
+    semantic: true
+    rebaseline: true
+  a1_scope:
+    rerun_from: A1
+    gates: [G1, G2, G3]
+    semantic: true
+    rebaseline: true
+  a2_rules:
+    rerun_from: A2
+    gates: [G1, G2, G3]
+    semantic: true
+    rebaseline: true
+  a2_ac:
+    rerun_from: A2
+    gates: [G1, G2, G3]
+    semantic: true
+    rebaseline: true
+  a2_decision:
+    rerun_from: A2
+    gates: [G1, G2, G3]
+    semantic: true
+    rebaseline: true
+  a2_text:
+    rerun_from: null
+    gates: []
+    semantic: false
+    rebaseline: false
+    render_only: true
+  a3_impacts:
+    rerun_from: A3
+    gates: [G2, G3]
+    semantic: true
+    rebaseline: false
+  a3_text:
+    rerun_from: null
+    gates: []
+    semantic: false
+    rebaseline: false
+    render_only: true
+  a4_design:
+    rerun_from: A4
+    gates: [G3]
+    semantic: true
+    rebaseline: false
+  a5_review:
+    rerun_from: A5
+    gates: [G3]
+    semantic: true
+    rebaseline: false
+  checklist:
+    rerun_from: per-check
+    gates: [per-stage]
+    semantic: true
+    rebaseline: true
+  code:
+    rerun_from: A3
+    gates: [G2, G3]
+    semantic: true
+    rebaseline: false
+  none:
+    rerun_from: null
+    gates: []
+    semantic: false
+    rebaseline: false
 
-# 判定「仅措辞」的三类自然语言字段
-text_only_fields: [description, notes, reason]
+# 判定「仅措辞」的四类自然语言字段（§13.7）
+text_only_fields: [description, notes, reason, title]
 
 # 规范库元数据必填字段（缺一不得进入 ART-01）
 spec_doc_required_fields:
@@ -353,9 +503,85 @@ spec_doc_required_fields:
   - content_hash
   - path
 
-# 双产物公共头
+# 双产物公共头（视图不参与判定，C18 已退役）
 artifact_header:
   source_required: [id, type, version, content_hash]
   render_required: [id, type, version, source_hash, render_revision, rendered_from]
-  # C18 只比这三项；render_revision 不参与
-  c18_fields: [version, source_hash, artifact.id]
+  c18_retired: true
+
+# 业务关联影响（§8.6 / §8.10 / C21 / C24）
+biz_impact:
+  modeling_scope: [biz_functions, entry_points, biz_impact, owner_rollup]
+  sensitivity_dimensions: [value_domain, precision, timing, historical_data, performance, idempotency]
+  unmodeled_kinds: [unregistered_writer, unregistered_consumer, manual_dba, wild_script, oral_agreement, unmodeled_business]
+  owner_required: true
+  biz_function_id_pattern: 'BIZ-\\d{4}'
+
+# 契约登记（§8.8）
+contract_registry:
+  scheduler_annotations: [ScheduleTask, Scheduled]
+  data_contract_path: docs/contracts/data-contracts.yaml
+  platform_snapshots: []
+  gate_stage: G2
+
+# AC 契约（§6.5 / C25 / C26 / C27）
+acceptance:
+  levels: [unit, integration, contract]
+  assertion_kinds: [exception, return, data, call_count, log, http_status]
+  automatable_required_fields: [test_hint]
+  id_pattern: 'AC-\\d{3}'
+  min_assertions_per_ac: 1
+
+# 项目技能注册（§3.10）
+project_skills:
+  index_path: .cac/skills/project-index/SKILL.md
+  required: false
+  missing: evidence-gap
+  max_load_per_task: 3
+  max_commit_lag: 200
+  slots:
+    - slot: starter
+      path: .cac/skills/project-starter/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: web
+      path: .cac/skills/project-web/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: tenant
+      path: .cac/skills/project-tenant/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: persistence
+      path: .cac/skills/project-persistence/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: integration
+      path: .cac/skills/project-integration/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: observability
+      path: .cac/skills/project-observability/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: testing
+      path: .cac/skills/project-testing/SKILL.md
+      applicable_stages: [A2, A4, A5]
+    - slot: conventions
+      path: .cac/skills/project-conventions/SKILL.md
+      applicable_stages: [A3, A4, A5]
+
+# B0 需求基线冻结（§7 / C28）
+baseline:
+  hash_algo: sha256
+  id_pattern: 'BASE-{us_id}-\\d{2}'
+  require_g1_approved: true
+  freeze_inputs:
+    - artifact: ART-01
+      path: 00-workflow/analysis-baseline.yaml
+    - artifact: ART-10
+      path: 01-source/source-package.yaml
+    - artifact: ART-20
+      path: 02-requirement/requirement-package.yaml
+    - artifact: ART-25
+      path: 02-requirement/acceptance-criteria.yaml
+    - artifact: ART-26
+      path: 02-requirement/open-questions.md
+    - artifact: ART-00.approvals.G1
+      path: 00-workflow/workflow-manifest.yaml#approvals.G1
+    - artifact: SPEC-SET
+      path: docs/spec/

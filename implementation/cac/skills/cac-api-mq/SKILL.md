@@ -1,17 +1,21 @@
 ---
 name: cac-api-mq
-description: 接口与消息契约设计规范：REST/内部接口、对外报文、MQ 事件的规范、兼容策略与开发者交付文档。A4 契约设计与 A5 契约专项评审必须读取。
+description: 接口与消息契约设计规范：REST/内部接口、对外报文、MQ 事件、外部契约与调度消费方的规范、兼容策略与开发者交付文档。A4 契约设计与 A5 契约专项评审必须读取。
 ---
 
 # 接口与消息契约设计
 
-**读者**：A4（涉及接口/MQ/共享表变更时）、A5（L4 层契约专项）。
+**读者**：A4（涉及接口/MQ/共享表变更时）、A5（L4 层契约专项）。Web 层与集成封装约定优先参考命中的 `project-web` / `project-integration` 技能（缺失按 `evidence-gap` 降级，不得作为 `static_analysis` 替代）。
 
 ## 1. 契约变更的风险
 
 契约类触点（Controller/API/Listener/Producer/Consumer/MQ/Feign）变更命中 `RSK-07` → **HIGH**。
 
 **契约变更必须两侧证据**：生产方 + 消费方各 ≥1 条，否则 `evidence_gap`。
+
+**外部契约**：`contract=external`（对外接口/报文/共享字段）**只允许新增，禁止改语义**；改语义命中 RSK-13（BLOCKER），必须给 `change_policy=add_only` 的替代方案或人工签署的 `semantic_change_waiver`（C23 / G2-B08）。
+
+**调度消费方**：接口存在 `external_actors[].kind=scheduler` 消费方时，必须核对平台快照（`configuration_proven`）与 `idempotent` 标记；非幂等调度消费方命中 RSK-14（HIGH），接口重试/重跑语义必须写清楚。
 
 ## 2. REST 接口
 
@@ -47,6 +51,8 @@ compatibility:
 ```
 
 **C07 校验**：存在契约类触点时 `compatibility.required=true`、`strategy` 非空、`contracts[]` 覆盖这些触点（按符号名或文件名匹配）。
+
+**C25/C26 联动**：接口契约变更若对应 `ART-25` 的 `http_status`/`return` 断言，A4 必须给出 `ac_test_mapping[]` 与 `kind=test` 文件落点（测试 `seq` 早于生产变更）；A5 用 `ac_verification[]` 复核断言是否真实有效。
 
 ### 2.3 统一返回体与异常
 
@@ -106,6 +112,8 @@ compatibility:
 
 存量系统有自研的统一返回体、统一异常、审计切面、租户上下文工具、分布式锁。**必须优先复用。**
 
+复用的依据是命中的 `project-web` / `project-integration` 等 `project-*` 技能；技能未建设时，只能按通用 Spring 习惯设计，必须新增 ADR 说明「按通用习惯设计，未核对项目公共封装」，在 `compatibility.deviations[]` 登记 `reason: project_skill_missing`，并由 G3 架构师签署 `waiver_ref`（未签署不得置 `final`）。
+
 无法复用时三件齐全：
 
 1. 新增 ADR，说明为什么不能复用、不复用的影响范围
@@ -137,6 +145,8 @@ compatibility:
 | I10 | 消费失败是否有重试与死信 |
 | I11 | 公共封装是否优先复用，偏离是否有 ADR |
 | I12 | 契约两侧是否都有证据 |
+| I13 | `contract=external` 字段/报文语义是否保持不变，替代方案或 waiver 是否有据 |
+| I14 | 调度类消费方是否与平台快照核对，非幂等消费方是否有重试/幂等结论 |
 
 逐条给 `pass`/`fail`/`not_applicable`，后者必须给理由。
 
@@ -148,3 +158,4 @@ A5 独立复核时：
 - 自己比对改前/改后契约
 - 自己确认兼容策略是否覆盖全部契约触点
 - 独立确认 `deviations[]` 的 `waiver_ref` 是否已由架构师签署
+- 独立核对 `external_actors[]` 中调度/外部消费方与平台快照是否一致，以及 `contract=external` 的 `add_only` 替代方案/`semantic_change_waiver`

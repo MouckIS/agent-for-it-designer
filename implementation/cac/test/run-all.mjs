@@ -14,10 +14,10 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 
 const SUITES = [
-  { name: 'adapter', file: 'adapter.test.mjs', what: 'C01–C20 正负例、状态迁移、门禁纪律' },
+  { name: 'adapter', file: 'adapter.test.mjs', what: 'V6 常量、C01–C29 正负例、状态/门禁/派发/终止' },
   { name: 'fetch', file: 'fetch.test.mjs', what: 'US 取数器：幂等、快照只读、不猜、保留判断' },
-  { name: 'e2e', file: 'e2e.test.mjs', what: '读盘链路、规范化哈希、ART-43 机械写入' },
-  { name: 'workflow', file: 'workflow.test.mjs', what: '编排约束静态断言（双 Workflow、交接与返工边界）' },
+  { name: 'e2e', file: 'e2e.test.mjs', what: '各阶段 CLI、B0 冻结/C28、ART-26/53 渲染、ART-43、dispatch' },
+  { name: 'workflow', file: 'workflow.test.mjs', what: '编排约束静态断言（双 Workflow、派发预算、REBASELINE、TERMINATED）' },
   { name: 'structure', file: 'structure.test.mjs', what: '资产齐全性、唯一事实源、职责边界' },
 ]
 

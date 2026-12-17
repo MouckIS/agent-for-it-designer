@@ -17,7 +17,10 @@ import {
   GAP_FORBIDDEN_RISKS,
   EVIDENCE_FOR_MANDATORY,
   A5_MIN_INDEPENDENT_QUERIES,
+  G3_REQUIRED_CHECKS,
+  SENSITIVITY_DIMENSIONS,
 } from './constants.mjs'
+import { collectQuestions } from './questions.mjs'
 
 /** G1 十条阻断项。返回 [{id, text, hit, detail}]。 */
 export function g1Blockers(art) {
@@ -25,7 +28,7 @@ export function g1Blockers(art) {
   const dec = { decisions: asObject(art['ART-20']).decisions, deferred: asObject(art['ART-20']).deferred }
   const src = asObject(art['ART-10'])
   const rules = asArray(req.rules)
-  const acs = asArray(req.acceptance_criteria)
+  const acs = asArray(asObject(art['ART-25']).acceptance_criteria)
   const acRuleIds = new Set(acs.flatMap((a) => asArray(a.rule_ids)))
   const items = []
 
@@ -62,32 +65,69 @@ export function g1Blockers(art) {
   const scopeErrors = asArray(req.scope_errors).filter((e) => e.status !== 'closed')
   items.push({ id: 'G1-B09', text: G1_BLOCKERS[8], hit: scopeErrors.length > 0, detail: scopeErrors.map((e) => e.id).join(', ') })
 
-  const backendGaps = asArray(src.gaps).filter((g) => g.affects_backend === true && !g.handled)
+  const backendGaps = asArray(src.gaps).filter((g) => (g.affects_backend === true || g.blocking === true) && !g.handled)
   items.push({ id: 'G1-B10', text: G1_BLOCKERS[9], hit: backendGaps.length > 0, detail: backendGaps.map((g) => g.id).join(', ') })
+
+  const openAnswered = collectQuestions(art).filter((q) => q.blocking === true && !q.answered)
+  items.push({ id: 'G1-B11', text: G1_BLOCKERS[10], hit: openAnswered.length > 0, detail: openAnswered.map((q) => q.q_id).join(', ') })
 
   return items
 }
 
-/** G2 四条阻断项。 */
+/** G2 九条阻断项（§8.12）。 */
 export function g2Blockers(art, manifest) {
   const imp = asObject(art['ART-30'])
   const impacts = asArray(imp.impacts)
-  const accepted = new Set(asArray(asObject(manifest).approvals?.G2?.accepted_gaps))
+  const m = asObject(manifest)
+  const acceptedRaw = asArray(asObject(m.approvals?.G2?.accepted_gaps))
+  const acceptedIds = new Set(acceptedRaw.map((g) => (typeof g === 'object' ? g?.impact_id : g)))
+  const hasAccepted = (id) => acceptedIds.has(id)
   const items = []
 
   const blockers = impacts.filter((i) => i.risk === 'BLOCKER')
-  const disposed = asArray(asObject(manifest).approvals?.G2?.decisions)
-  const undisposed = blockers.filter((b) => !disposed.some((d) => d.impact_id === b.id || d[b.id]))
+  const disposed = asArray(asObject(m.approvals?.G2?.decisions))
+  const undisposed = blockers.filter((b) => !disposed.some((d) => (typeof d === 'object' ? d.impact_id === b.id || d[b.id] === true || d.id === b.id : d === b.id)))
   items.push({ id: 'G2-B01', text: G2_BLOCKERS[0], hit: undisposed.length > 0, detail: undisposed.map((i) => i.id).join(', ') })
 
-  const gapHigh = impacts.filter((i) => GAP_FORBIDDEN_RISKS.includes(i.risk) && Object.keys(asObject(i.evidence_gap)).length > 0 && !accepted.has(i.id))
+  const gapHigh = impacts.filter((i) => GAP_FORBIDDEN_RISKS.includes(i.risk) && Object.keys(asObject(i.evidence_gap)).length > 0 && !hasAccepted(i.id))
   items.push({ id: 'G2-B02', text: G2_BLOCKERS[1], hit: gapHigh.length > 0, detail: gapHigh.map((i) => i.id).join(', ') })
 
   const noEvidence = impacts.filter((i) => i.impact_type === 'mandatory' && !asArray(i.evidence).some((e) => EVIDENCE_FOR_MANDATORY.includes(e.type)))
   items.push({ id: 'G2-B03', text: G2_BLOCKERS[2], hit: noEvidence.length > 0, detail: noEvidence.map((i) => i.id).join(', ') })
 
-  const openGaps = asArray(imp.evidence_gaps).filter((g) => !g.handled && !accepted.has(g.impact_id))
+  const openGaps = asArray(imp.evidence_gaps).filter((g) => !g.handled && !hasAccepted(g.impact_id ?? g.gap_id ?? g.id))
   items.push({ id: 'G2-B04', text: G2_BLOCKERS[3], hit: openGaps.length > 0, detail: openGaps.map((g) => g.gap_id ?? g.id).join(', ') })
+
+  const noOwner = impacts.filter((i) => !isNonEmptyString(i.owner))
+  items.push({ id: 'G2-B05', text: G2_BLOCKERS[4], hit: noOwner.length > 0, detail: noOwner.map((i) => i.id).join(', ') })
+
+  const cs = asObject(imp.change_semantics)
+  const dp = asObject(cs.dimension_prejudge)
+  const csMissing =
+    Object.keys(cs).length === 0 ||
+    (cs.entry === 'B' && (!isNonEmptyString(cs.before) || !isNonEmptyString(cs.after) || asArray(cs.unchanged).length === 0 || SENSITIVITY_DIMENSIONS.some((d) => typeof dp[d] !== 'boolean')))
+  items.push({ id: 'G2-B06', text: G2_BLOCKERS[5], hit: csMissing, detail: csMissing ? 'change_semantics 缺失或入口 B 缺变/不变清单与六维度预判' : '' })
+
+  const unmodeledMissing = !Object.prototype.hasOwnProperty.call(imp, 'unmodeled') || !Array.isArray(imp.unmodeled)
+  const checkHits = Object.entries(asObject(imp.unmodeled_check)).filter(([, v]) => asObject(v).hit === true)
+  const externalIncomplete = asObject(imp.external_coverage).complete === false
+  const unmodeledEmpty = asArray(imp.unmodeled).length === 0
+  const b07 = unmodeledMissing || (unmodeledEmpty && (checkHits.length > 0 || externalIncomplete))
+  items.push({ id: 'G2-B07', text: G2_BLOCKERS[6], hit: b07, detail: b07 ? 'unmodeled[] 未暴露观测到的未登记写入方/调用方' : '' })
+
+  const rsk13 = impacts.some((i) => asArray(i.risk_rule_hits).includes('RSK-13'))
+  const dcs = asArray(imp.data_contracts)
+  const hasWaiverOrAddOnly = (dc) => {
+    const policy = `${dc.change_policy ?? ''} ${dc.semantic_change_waiver ?? ''} ${cs.add_only_alternative ?? ''} ${cs.semantic_change_waiver ?? ''}`
+    return isNonEmptyString(dc.semantic_change_waiver) || isNonEmptyString(cs.semantic_change_waiver) || /add_only|add-only|add\s*only|只允许新增|只新增/i.test(policy)
+  }
+  const b08 = rsk13 && !((dcs.length > 0 && dcs.filter((dc) => dc.contract === 'external').some(hasWaiverOrAddOnly)) || isNonEmptyString(cs.semantic_change_waiver) || isNonEmptyString(cs.add_only_alternative))
+  items.push({ id: 'G2-B08', text: G2_BLOCKERS[7], hit: b08, detail: b08 ? 'contract=external 字段语义改变未处置（缺 add_only 替代方案或 semantic_change_waiver）' : '' })
+
+  const unverified = asArray(imp.external_actors).filter((a) => a.verified === false)
+  const unverifiedIds = new Set(unverified.map((a) => a.id))
+  const badAttach = impacts.filter((i) => i.impact_type === 'mandatory' && asArray(i.external_refs).some((r) => unverifiedIds.has(r)))
+  items.push({ id: 'G2-B09', text: G2_BLOCKERS[8], hit: badAttach.length > 0, detail: badAttach.map((i) => i.id).join(', ') })
 
   return items
 }
@@ -109,9 +149,23 @@ export function g3Prerequisites(art, manifest, { verifyResults = null } = {}) {
   const g12 = ['G1', 'G2'].filter((g) => m.approvals?.[g]?.status !== 'APPROVED')
   items.push({ id: 'G3-P03', text: G3_PREREQUISITES[2], hit: g12.length > 0, detail: g12.map((g) => `${g}=${m.approvals?.[g]?.status ?? 'not_started'}`).join(', ') })
 
-  const needChecks = ['C01', 'C02', 'C03', 'C05', 'C06', 'C07', 'C11', 'C15', 'C17', 'C19', 'C20']
-  const failed = verifyResults ? needChecks.filter((id) => verifyResults.some((r) => r.id === id && !r.passed)) : []
-  items.push({ id: 'G3-P04', text: G3_PREREQUISITES[3], hit: failed.length > 0, detail: verifyResults ? failed.join(', ') : '未提供校验结果（先跑 verify.mjs）' })
+  const needChecks = G3_REQUIRED_CHECKS
+  const results = Array.isArray(verifyResults)
+    ? verifyResults
+    : Array.isArray(asObject(verifyResults).checks)
+      ? asObject(verifyResults).checks
+      : null
+  const failed = results ? needChecks.filter((id) => results.some((r) => r.id === id && !r.passed)) : []
+  const missingChecks = results ? needChecks.filter((id) => !results.some((r) => r.id === id)) : needChecks
+  const p04Hit = !results || failed.length > 0 || missingChecks.length > 0
+  items.push({
+    id: 'G3-P04',
+    text: G3_PREREQUISITES[3],
+    hit: p04Hit,
+    detail: !results
+      ? '未提供校验结果（先跑 verify.mjs）：判不了不得默认通过'
+      : [failed.length ? `FAIL: ${failed.join(', ')}` : null, missingChecks.length ? `缺校验结果: ${missingChecks.join(', ')}` : null].filter(Boolean).join('；') || '',
+  })
 
   const rb = asObject(design.rollback)
   const missingRb = ['strategy', 'data_rollback', 'release_order', 'gray_strategy'].filter((f) => !isNonEmptyString(rb[f]))
@@ -131,26 +185,36 @@ export function g3Prerequisites(art, manifest, { verifyResults = null } = {}) {
   items.push({ id: 'G3-P09', text: G3_PREREQUISITES[8], hit: irreversible && !(isNonEmptyString(ra.accepted_by) && isNonEmptyString(ra.accepted_at)), detail: irreversible ? 'DDL 含不可逆操作' : '' })
 
   const accepted = asArray(m.approvals?.G2?.accepted_gaps_detail ?? m.approvals?.G2?.accepted_gaps)
-  const noMitigation = accepted.filter((g) => (typeof g === 'object' ? !isNonEmptyString(g.mitigation) : false))
-  items.push({ id: 'G3-P10', text: G3_PREREQUISITES[9], hit: noMitigation.length > 0, detail: noMitigation.map((g) => g.impact_id).join(', ') })
+  const decisions = asArray(m.approvals?.G2?.decisions)
+  const hasDecisionMitigation = (g) => decisions.some((d) => {
+    if (typeof d !== 'object' || d === null) return false
+    if (d.impact_id === g || d.id === g) return isNonEmptyString(d.mitigation) || isNonEmptyString(d.disposition) || isNonEmptyString(d.note)
+    if (Object.prototype.hasOwnProperty.call(d, g)) {
+      const v = d[g]
+      return typeof v === 'string' ? v.trim() !== '' : Boolean(v?.mitigation || v?.disposition || v?.note)
+    }
+    return false
+  })
+  const noMitigation = accepted.filter((g) => {
+    if (typeof g === 'object') return !isNonEmptyString(g.mitigation)
+    return !hasDecisionMitigation(g)
+  })
+  items.push({ id: 'G3-P10', text: G3_PREREQUISITES[9], hit: noMitigation.length > 0, detail: noMitigation.map((g) => (typeof g === 'object' ? g.impact_id : g)).join(', ') })
 
   return items
 }
 
 /**
- * C04（post_gate）：存在 BLOCKER/HIGH 时 G2 已完成（draft 除外）。
+ * C04（post_gate）：存在 BLOCKER/HIGH 时 G2 必须已完成（APPROVED 且逐条处置）。
  * 出现 BLOCKER 仍然进入 G2，不得因为「有 BLOCKER」就不让进 G2。
  */
-export function checkC04(art, manifest, { runMode = 'draft' } = {}) {
+export function checkC04(art, manifest) {
   const impacts = asArray(asObject(art['ART-30']).impacts)
   const high = impacts.filter((i) => i.risk === 'BLOCKER' || i.risk === 'HIGH')
   if (high.length === 0) return postResult('C04', { vacuous: true })
-  if (runMode === 'draft') {
-    return postResult('C04', { passed: true, pendingHuman: [`draft 模式有 ${high.length} 个 BLOCKER/HIGH 未确认：草稿不得交付`] })
-  }
   const g2 = asObject(manifest).approvals?.G2
   const failures = []
-  if (!g2 || g2.status === 'not_started') failures.push(`存在 ${high.length} 个 BLOCKER/HIGH 触点但 G2 未完成`)
+  if (!g2 || g2.status !== 'APPROVED') failures.push(`存在 ${high.length} 个 BLOCKER/HIGH 触点但 G2 未完成（当前 ${g2?.status ?? 'not_started'}）`)
   if (g2?.status === 'APPROVED') {
     const decisions = asArray(g2.decisions)
     const undisposed = high.filter((h) => !decisions.some((d) => d.impact_id === h.id || d[h.id]))
@@ -198,7 +262,9 @@ export function previewGate(gate, art, manifest, context = {}) {
   }
   if (gate === 'G2') {
     const blockers = g2Blockers(art, manifest)
-    const impacts = asArray(asObject(art['ART-30']).impacts)
+    const imp = asObject(art['ART-30'])
+    const impacts = asArray(imp.impacts)
+    const unmodeled = asArray(imp.unmodeled)
     return {
       gate,
       blockers,
@@ -208,7 +274,10 @@ export function previewGate(gate, art, manifest, context = {}) {
         high: impacts.filter((i) => i.risk === 'HIGH').length,
         mandatory: impacts.filter((i) => i.impact_type === 'mandatory').length,
         evidence_gaps: impacts.filter((i) => Object.keys(asObject(i.evidence_gap)).length > 0).length,
+        unmodeled: unmodeled.length,
+        no_owner: impacts.filter((i) => !isNonEmptyString(i.owner)).length,
       },
+      unmodeledBanner: unmodeled.length > 0 ? `未建模/未确认的影响源：${unmodeled.length} 个` : null,
       subjects: GATE_SUBJECTS.G2,
     }
   }

@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin.json",
   "name": "cac-awf",
   "displayName": "AWF 技术方案设计工作流",
-  "version": "1.0.0",
-  "description": "存量 Spring Boot SaaS 的需求获取、需求澄清、代码影响分析、技术设计与独立评审工作流。两个固定 Workflow（WF1/WF2）、五个专业 Subagent、确定性校验适配器（C01–C20）与三道人工门禁。不写业务代码。",
+  "version": "2.0.0",
+  "description": "存量 Spring Boot SaaS 的需求获取、需求基线冻结、影响分析、技术设计与独立评审工作流（V6）。两个固定 Workflow（WF1/WF2）+ B0 基线冻结器、五个专业 Subagent、确定性校验适配器（C01–C29，C18 退役）、三道人工门禁与 18 状态机。不写业务代码。",
   "author": {
     "name": "agent-for-it-designer"
   },
@@ -32,9 +32,16 @@
   "metadata": {
     "entry": "CAC.md",
     "adapter": "lib/verify.mjs",
-    "states": 17,
-    "checks": "C01-C20",
-    "gates": ["G1", "G2", "G3"],
+    "baseline": "lib/baseline.mjs",
+    "fetch": "lib/fetch.mjs",
+    "dispatch": "lib/dispatch.mjs",
+    "states": 18,
+    "checks": "C01-C29 (C18 retired)",
+    "gates": [
+      "G1",
+      "G2",
+      "G3"
+    ],
     "note": "确定性校验适配器是零依赖 Node 脚本，不写业务代码；产物写回 docs/awf/<US-ID>/，被分析的代码工作树只读。"
   }
 }

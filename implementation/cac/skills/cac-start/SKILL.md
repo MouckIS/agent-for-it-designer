@@ -13,26 +13,27 @@ disable-model-invocation: true
 
 登记基线 → 初始化产物目录 → 写 `workflow-manifest.yaml` → 校验工作树与知识层 → 迁到 `BASELINE_CONFIRMED`。
 
-**它不做**：不取 US（那是 A1）、不做专业分析、不写业务代码、不替人补 L0/L1 章节、不即席探测运行时通道。
+**它不做**：不取 US（那是 A1，由 `lib/fetch.mjs` 取数）、不做专业分析、不写业务代码、不替人补 L0/L1 章节、不即席探测运行时通道、不运行 B0（G1 通过后才由 `baseline.mjs` 冻结）。
 
 ## 2. 参数
 
 ```text
-cac-start <US-ID> --run-mode <draft|final> [--tier <T0|T1|T2>] [--worktree <绝对路径>]
+cac-start <US-ID> [--tier T0|T1|T2] [--worktree <路径>]
 ```
 
 | 参数 | 必填 | 说明 |
 | --- | --- | --- |
 | `US-ID` | ✅ | 格式 `USYYYYMMXXXXXX`。**只需编号**：正文与附件由确定性取数器 `lib/fetch.mjs` 按编号取回（纯 IO，不用模型） |
-| `--run-mode` | ✅ | `draft` / `final`。**没有默认值，缺失即拒绝启动** |
-| `--tier` | ❌ | `T0`/`T1`/`T2`，缺省 `T1` |
-| `--worktree` | ✅ | 本 US 的代码工作树绝对路径 |
+| `--tier` | ❌ | `T0`/`T1`/`T2`，缺省 `T1`（`change_tier` 只决定分析深度，不决定是否进门禁） |
+| `--worktree` | ❌ | 本 US 的代码工作树绝对路径；缺省按 `awf/<US-ID>` 约定创建/确认，若已存在须校验 `head_commit == base_commit` |
+
+> **没有运行模式参数**：V6 已删除运行模式（`draft`/`final` 只是产物状态）。风险态度只能通过 `change_tier` 表达，且降级必须由人在 G1 显式确认。**缺 `US-ID` 或 `base_commit` 未经人确认即拒绝启动。**
 
 ## 3. 基线：人只定 `base_commit`，其余由它推导
 
 **基线只有一个锚点：`base_commit`。** 其余各项都不是独立基线，而是这个 commit 的内容投影——人给一份 commit，等于给了全部。
 
-**只有 §4.1 那一种情形可以用当前 HEAD**：在 `master` 且它就是最新节点。其余情况不要用当前 HEAD 猜，要问人；也不要替人补 L0/L1 章节。
+**只有 §4.1 那一种情形可以用当前 HEAD**：在 `master` 且它就是最新节点。其余情况**不要用当前 HEAD 猜**，要问人；也**不要替人补 L0/L1** 章节。
 
 | # | 项 | 来源 |
 | --- | --- | --- |
@@ -48,6 +49,7 @@ cac-start <US-ID> --run-mode <draft|final> [--tier <T0|T1|T2>] [--worktree <绝�
 - `worktree`（每个 US 一棵独立工作树，`head_commit` 必须等于 `base_commit`）
 - `modules`（本 US 涉及的模块，用于 C19 的 `applicable_modules` 交集判定）
 - `provided_by`（基线提供人真实姓名）
+- `prior_termination_ref`（若这是旧实例终止后新建的实例，必须引用旧 `ART-53`；否则 `null`）
 
 ### 3.1 为什么五项可以推导
 
@@ -55,7 +57,7 @@ cac-start <US-ID> --run-mode <draft|final> [--tier <T0|T1|T2>] [--worktree <绝�
 
 `AGENTS.md` 的 L0/L1、规范文档、技能与运行时通道登记同理：全部在仓库内，全部随 `base_commit` 一起确定。
 
-**A0 仍然不替人写内容**：推导的是「这个 commit 上的文件是什么」，不是「这些文件应该写什么」。L0/L1 由人维护，A0 不检查它是否填完。
+**A0 仍然不替人写内容**：推导的是「这个 commit 上的文件是什么」，不是「这些文件应该写什么」。L0/L1 由人维护，A0 不检查它是否填完，也不替人补写。
 
 ## 4. 执行步骤
 
@@ -103,19 +105,19 @@ git worktree add <worktree-path> -b awf/<US-ID> <base_commit>
 
 **不检查内容是否填完**：L0/L1 由人维护，A0 既不代写也不验收。文件不存在才拒绝启动——那属于基线登记有漏，不是内容问题。
 
-### 4.4 推导其余四项
+### 4.4 推导其余各项
 
 全部从**工作树**（即 `base_commit` 的内容）读取，不向人索取：
 
 | 项 | 怎么推导 |
 | --- | --- |
-| `knowledge_graph` | `docs/` 下的 LLM Wiki 归档。`commit` 记 `base_commit`，`lag_commits: 0`（同 commit，无滞后）；**目录不存在记 `unavailable`**，不得因此拒绝启动 |
+| `knowledge_graph` | `docs/` 下的 LLM Wiki 归档。`commit` 记 `base_commit`，`lag_commits: 0`；**目录不存在记 `unavailable`**，不得因此拒绝启动 |
 | `platform_context` | §4.3 的 `AGENTS.md#L0,L1@sha256:...` |
 | `documentation` | 扫 `docs/` 下的规范文档登记；没有则 `docs: []`。必填字段：`doc_id` / `title` / `version` / `status` / `effective_from` / `applicable_modules` / `content_hash` / `path` |
 | `skills` | 读 `.cac/.claude-plugin/plugin.json` 的 `version` |
 | `runtime_channels` | 读仓库内通道登记；**缺省 `R1_dbx=on`**，其余三通道未登记即 `off`；**不得即席探测**（不得「试试能不能查」） |
 
-**图谱当前未建**：`knowledge_graph: unavailable` 是合法状态，不阻断启动。建成后它随 `base_commit` 走，`lag_commits` 恒为 0，不再有独立版本与 `lag_policy`。
+**图谱当前未建**：`knowledge_graph: unavailable` 是合法状态，不阻断启动。
 
 ### 4.5 写 `00-workflow/analysis-baseline.yaml`（ART-01）
 
@@ -124,17 +126,17 @@ artifact:
   id: ART-01
   type: analysis-baseline
   version: 1
-  baseline_id: BASE-001
+  baseline_id: BASE-US-2026-001-01
   content_hash: sha256:...
 
-baseline_id: BASE-001
+baseline_id: BASE-US-2026-001-01      # 本实例基线序号；B0 冻结时写入 ART-05，重冻结递增
 provided_by: <基线提供人真实姓名>
 repository: fincloud-etp/release/10.x@8f3a9c2      # 人定的唯一锚点
 knowledge_graph:
   status: unavailable          # 建成后：committed
   commit: 8f3a9c2              # 恒等于 base_commit
   path: docs/                  # LLM Wiki 归档位置
-  lag_commits: 0               # 同 commit，无滞后
+  lag_commits: 0
 platform_context: AGENTS.md#L0,L1@sha256:...
 documentation:
   docs:
@@ -149,6 +151,7 @@ documentation:
 skills: cac-awf@1.0.0          # 读自 .cac/.claude-plugin/plugin.json
 runtime_channels: R1_dbx=on,R2_debugger=off,R3_platform=off,R4_observability=off
 modules: [refund]
+prior_termination_ref: null    # 旧实例终止后新建实例时填旧 ART-53 路径
 worktree:
   path: /abs/path/wt-etp-US-2026-001
   branch: awf/US-2026-001
@@ -161,7 +164,7 @@ worktree:
 ### 4.6 初始化产物目录
 
 ```bash
-mkdir -p docs/awf/<US-ID>/{00-workflow,01-source/assets,02-requirement,03-impact,04-design/adrs,05-review}
+mkdir -p docs/awf/<US-ID>/{00-workflow,01-source/assets,02-requirement,03-impact/shards,04-design/shards,05-review}
 ```
 
 ### 4.7 写 `00-workflow/workflow-manifest.yaml`（ART-00）
@@ -169,26 +172,34 @@ mkdir -p docs/awf/<US-ID>/{00-workflow,01-source/assets,02-requirement,03-impact
 ```yaml
 artifact: { id: ART-00, type: workflow-manifest, version: 1 }
 us_id: US-2026-001
-run_mode: final
 change_tier: T1
-baseline_id: BASE-001
+baseline_id: BASE-US-2026-001-01
 status: CREATED
-orchestration: INIT
 approvals:
   G1: { status: not_started, approver: null, decided_at: null }
   G2: { status: not_started, approver: null, decided_at: null }
   G3: { status: not_started, approver: null, decided_at: null }
-counters: { baseline_rerun_count: 0, impact_rerun_count: 0, revision_round: 0, evidence_retry_count: 0 }
+counters:
+  wf2_rework_round: 0
+  g1_rejection_count: 0
+  g2_rejection_count: 0
+  g3_rejection_count: 0
+  evidence_retry_count: 0
+answers: []
+dispatches: []
+degradations: []
+stale: []
 transitions: []
 failed_transitions: []
-stale: []
 human_edits: []
 blocked_reasons: []
-review_rounds: []
+termination: null
 frozen_at: null
 created_at: <ISO>
 updated_at: <ISO>
 ```
+
+> **没有架构状态与运行模式字段**。三层状态见 `cac-workflow` §3；`counters` 键以 `constants.mjs` 的 `LIMITS` 为准。
 
 ### 4.8 校验并迁移
 
@@ -210,11 +221,11 @@ CREATED → BASELINE_CONFIRMED
 
 | 情形 | 说明 |
 | --- | --- |
-| 缺 `--run-mode` | 它是风险态度而非技术参数，没有默认值 |
-| `base_commit` 未经人确认 | 只有「在 `master` 且 `HEAD` 是其最新节点」可以默认，其余一律问人 |
+| 缺 `US-ID` | 没有 US 就无法登记实例 |
+| `base_commit` 未经人确认 | 只有「在 `master` 且 `HEAD` 是其最新节点」可以默认，其余一律问人（**不要用当前 HEAD 猜**） |
 | `repository` 无 `base_commit` | 无法确定代码基线 |
 | 工作树 `head_commit != base_commit` | 工作树被污染 |
-| L0/L1 文件不存在 | 基线登记有漏，不得开始 A1（**内容未填完不拦**） |
+| L0/L1 文件不存在 | 基线登记有漏，不得开始 A1（**内容未填完不拦，不要替人补 L0/L1**） |
 | 规范文档缺必填字段 | 不得进入 ART-01 |
 
 **不再拒绝的情形**：`knowledge_graph` 为 `unavailable`（图谱未建是当前常态），以及通道未登记（记 `off`）。
@@ -225,7 +236,7 @@ CREATED → BASELINE_CONFIRMED
 
 ```text
 基线已登记，状态 BASELINE_CONFIRMED。
-下一步：加载 cac-run 启动 WF1（A1 需求获取 → A2 需求澄清）。
+下一步：加载 cac-run 启动 WF1（fetch.mjs 取数 → A1 需求获取 → A2 需求结构化 + ART-25 → ART-26 问题文档 → G1）。
 ```
 
-**不要**直接开始取 US——那是 WF1 派发 A1 的事。
+**不要**直接开始取 US——那是 WF1 派发 A1（第一步为确定性 `fetch.mjs`）的事；也**不要**在 G1 之前运行 B0。

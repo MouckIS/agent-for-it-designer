@@ -1,6 +1,6 @@
 ---
 name: cac-runtime-evidence
-description: 运行时证据通道的启用判定、调用模板、授权红线与证据写法。A3 影响分析与 A5 独立复核取运行时事实时必须读取。通道未登记即不可用；数据库写操作永远禁止。
+description: 运行时证据通道的启用判定、调用模板、授权红线与证据写法（含 contract_declared 配对、外部 actor 观测记录）。A3 影响分析与 A5 独立复核取运行时事实时必须读取。通道未登记即不可用；数据库写操作永远禁止；通道不可用不停点。
 ---
 
 # 运行时证据
@@ -25,6 +25,8 @@ description: 运行时证据通道的启用判定、调用模板、授权红线�
 **通道未登记即不可用**——不得「试试能不能查」。
 
 通道可用性由 A0 从工作树（`base_commit`）内的登记推导，不向人索取；**R1 缺省为 `on`**，R2–R4 未登记一律记 `off`，**不得即席探测**。
+
+**运行时通道不是停点理由**（V6 取消了单独的运行时等待状态）：通道不可用或证据缺失时，写 `needs_runtime_confirm` + `evidence_gap` 继续；由 A3 在同一阶段自环补证（`evidence_retry_count`，上限 2；同一阶段第 3 次自环 `wf2_rework_round += 1`）或降级，不中途返回问人。外部 actor 的观测记录（binlog/审计日志/网关日志/平台快照）可作为 `runtime_proven` / `configuration_proven` 证据；`contract_declared` 单独不可支撑 mandatory，必须与 `configuration_proven` 配对。
 
 R1 默认开启不等于可以随便查：授权红线（§3.1）照旧生效——**数据库永远只读**，查询必须带 `--limit` 与 `--timeout`。连接不可用或被安全策略拒绝时记 `channel_denied` 转人工，不得换客户端绕过。
 
@@ -63,6 +65,24 @@ evidence:
     confidence: high
 ```
 
+### 外部 actor 的运行时/配置证据
+
+```yaml
+evidence:
+  - type: configuration_proven
+    reference: "scheduler:TASK_ORDER_DAILY"
+    environment: "scheduler-snapshot-2026-12-15"
+    observed_value: { path: "GET /api/order/detail", freq: "daily 02:00", idempotent: false }
+    confidence: high
+  - type: contract_declared
+    reference: "file:src/main/java/com/xxx/OrderController.java:42"
+    registry_id: "TASK_ORDER_DAILY"
+    verified: true
+    confidence: medium
+```
+
+`contract_declared` 必须 `verified=true` 且有 `snapshot_ref`/`registry_id`，并**与 `configuration_proven` 配对**才可支撑 mandatory（C22）。
+
 ### 通道不可用时
 
 ```yaml
@@ -100,3 +120,5 @@ evidence_gap:
 **降级不能改变门禁**：能力不可用不等于门禁可以通过。要么补证据，要么走 `accepted_gaps`（带 `mitigation`）。
 
 **降级要有上限**：`evidence_gap` 占 `mandatory` 触点比例超过 30% 时**必须 `BLOCKED`**。
+
+**`project-*` 技能不是运行时证据**：技能缺失时相关结论标 `evidence_gap`，不得用技能文本替代 `runtime_proven` / `configuration_proven`；数据库写操作永远禁止。

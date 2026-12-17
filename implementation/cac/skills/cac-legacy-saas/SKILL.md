@@ -1,6 +1,6 @@
 ---
 name: cac-legacy-saas
-description: 存量 Spring Boot SaaS 系统的专项检查规范：多租户隔离、存量行为兼容、数据库与迁移、权限、计费权益、消息与异步任务、可观测性。A2–A5 做影响判断与设计评审时必须读取。
+description: 存量 Spring Boot SaaS 系统的专项检查规范：多租户隔离、存量行为兼容、数据库与迁移（含 risk_acceptance）、权限、计费权益、消息与异步任务、外部 actor、可观测与审计口径、项目技能缺失降级。A2–A5 做影响判断与设计评审时必须读取。
 ---
 
 # 存量 SaaS 专项检查
@@ -8,6 +8,8 @@ description: 存量 Spring Boot SaaS 系统的专项检查规范：多租户隔�
 **读者**：A2（判断存量行为）、A3（找 SaaS 相关触点）、A4（设计兼容方案）、A5（L5 层复核）。
 
 存量系统的难点不是「怎么实现新功能」，而是「**怎么不破坏已经在跑的东西**」。
+
+> 项目通用代码知识（自研 Starter、统一返回体、租户上下文、拦截器、审计切面等）由 `project-*` 技能提供（`project-tenant` / `project-persistence` / `project-observability` / `project-integration` 等）。**技能未建设或未加载时按 `evidence-gap` 降级**：相关结论标 `evidence_gap`，不得作为 `static_analysis` 证据替代；A4 走 `project_skill_missing` 偏差；A5 在 L5 记非阻断问题；G3 `notes` 写「本次未加载 N 个项目技能」。
 
 ## 1. 多租户隔离（BLOCKER 级）
 
@@ -25,6 +27,8 @@ description: 存量 Spring Boot SaaS 系统的专项检查规范：多租户隔�
 **特殊租户**：`special_tenant_logic` 命中的分支被变更影响 → `RSK-09` HIGH。
 
 **租户上下文**：入口注入、全链路透传，**写库前必须校验非空**。
+
+**`project-tenant` 缺失时**：租户上下文注入顺序、特殊租户判定只能按通用 Spring 习惯处理，相关结论标 `evidence_gap`；不得写 `configuration_proven`。
 
 ## 2. 存量行为保护（P3）
 
@@ -63,6 +67,8 @@ A3 必须在 `constraints[]` 写清「不得改变什么」。
 | 回填可重入 | 分批脚本失败后能续跑，不重复写 |
 | 迁移与回滚成对 | `migration.rollback` 与 `rollback.data_rollback` 都非空（C20） |
 | 发布顺序 | 先 DDL 后发版，或明确说明为何可以反 |
+| 不可逆 DDL | 必须有人工签署的 `risk_acceptance`（G3-P09） |
+| 外部数据契约 | `contract=external` 字段禁止改语义，只能新增字段（C23 / RSK-13） |
 
 详见 `.cac/skills/cac-data-schema/SKILL.md`。
 
@@ -78,6 +84,8 @@ A3 必须在 `constraints[]` 写清「不得改变什么」。
 
 **鉴权约定**：权限点注解 + 网关校验，**Service 层不重复判权**。
 
+权限点变更同时命中 `RSK-06`（HIGH）；移除校验注解/条件命中 `RSK-03`（BLOCKER）；租户隔离写路径命中 `RSK-01`（BLOCKER）。特殊租户分支命中 `RSK-09`。
+
 ## 5. 计费与权益
 
 | 检查 | 常见失败 |
@@ -85,6 +93,8 @@ A3 必须在 `constraints[]` 写清「不得改变什么」。
 | 变更是否触及金额/账务字段 | `RSK-04` **BLOCKER**（模块 ∈ `billing_modules` 时） |
 | 权益判断是否被顺手改动 | 免费用户拿到付费功能 |
 | 计量口径是否变了 | 历史账单对不上 |
+
+**合规/审计/财务口径**：这三类判断**绝不指望自动化**，只能显式列给人，不得由 A3/A4/A5 给结论或默认「没问题」。
 
 ## 6. 消息与异步任务
 
@@ -95,6 +105,8 @@ A3 必须在 `constraints[]` 写清「不得改变什么」。
 | 消费失败是否重试/死信 | 消息静默丢失 |
 | 定时任务是否自行起线程池 | 不得绕过平台调度 |
 | 异步链路是否丢租户上下文 | 串租户 |
+| 外部 actor 是否登记 | 调度平台/集成平台/人工 DBA/平台直写表漏登记，`external_actors[]` 与 `unmodeled[]` 均须显式暴露 |
+| 调度消费方是否幂等 | 非幂等调度消费方 + 平台重试 → RSK-14（HIGH） |
 
 详见 `.cac/skills/cac-api-mq/SKILL.md`。
 
@@ -106,6 +118,8 @@ A3 必须在 `constraints[]` 写清「不得改变什么」。
 | 指标 | 关键失败路径有计数器，按租户打标签 |
 | 链路 | 关键方法有 span |
 | 审计 | 关键操作写审计（优先复用既有切面） |
+
+审计口径与敏感数据口径属于合规判断，**只能显式列给人确认**；`project-observability` 技能缺失时审计切面/日志格式约定按 `evidence-gap` 降级。
 
 A4 的 `observability` 四段（`logging`/`metrics`/`tracing`/`audit`）不能空。
 
@@ -123,6 +137,8 @@ A4 的 `observability` 四段（`logging`/`metrics`/`tracing`/`audit`）不能�
 | 可观测 | 不得私有日志格式 |
 
 **无法复用时必须走 ADR + `compatibility.deviations[]`，G3 需架构师签署 `waiver_ref`。**
+
+`project-*` 技能提供项目封装的事实依据；技能缺失时公共封装偏离的 `reason` 写 `project_skill_missing`，不得声称已符合项目惯例。
 
 ## 9. 分层与事务约定
 
@@ -171,5 +187,7 @@ checklist:
 | S13 | 定时任务：是否绕过平台调度 |
 | S14 | 可观测：日志/指标/链路/审计是否到位 |
 | S15 | 平台能力：是否绕过封装（偏离需 ADR + waiver） |
+| S16 | 外部 actor 是否已登记并与平台快照核对 |
+| S17 | 合规/审计/财务口径是否显式列给人而非由 Agent 下结论 |
 
-逐条给 `pass`/`fail`/`not_applicable`，后者必须给理由。项目特有的检查项见 `.cac/skills/cac-checklists/SKILL.md`。
+逐条给 `pass`/`fail`/`not_applicable`，后者必须给理由（C15）。项目特有检查项与 `project-*` 技能槽位见 `.cac/skills/cac-checklists/SKILL.md` 与 `.cac/skills/project-index/SKILL.md`。

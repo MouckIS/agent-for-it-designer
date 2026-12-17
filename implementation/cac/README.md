@@ -1,6 +1,7 @@
-# `.cac` —— AWF 技术方案设计工作流
+# `.cac` —— AWF 技术方案设计工作流（V6）
 
 **交付的是编排与校验资产，不是应用代码。** 不写业务代码、不做 Code Review、不做发布。
+设计基线：仓库根 `Agent技术方案设计-DS-V6.md`。
 
 ---
 
@@ -22,17 +23,20 @@ claude --plugin-dir /path/to/agent-for-it-designer/.cac
 ## 2. 快速开始
 
 ```text
-# 1. 启动（base_commit 由人定，只有 master 最新节点可默认；run_mode 无默认值）
-/cac-awf:start US-2026-001 --run-mode final --tier T1 --worktree /abs/path/wt
+# 1. 启动（base_commit 由人定；只有 master 最新节点可默认）
+/cac-awf:start US-2026-001 --tier T1 --worktree /abs/path/wt
 
-# 2. 推进（按状态自动决定启动 WF1 还是 WF2）
+# 2. 推进（WF1：A1 → A2 → 渲染 ART-26 → WAITING_G1）
 /cac-awf:run
 
-# 3. 门禁（先预览，再记录实名决定）
+# 3. 门禁：先预览阻断项与 ART-26 问题文档，再记录实名决定与答复
 /cac-awf:gate G1
 /cac-awf:gate G1 --decision APPROVED --approver 张工
 
-# 4. 查进度（只读）
+# 4. G1 通过后推进：A0 执行 B0（baseline.mjs）冻结基线，再启动 WF2
+/cac-awf:run
+
+# 5. 查进度（只读）
 /cac-awf:status
 ```
 
@@ -42,9 +46,7 @@ claude --plugin-dir /path/to/agent-for-it-designer/.cac
 
 六个操作技能（`start` / `run` / `gate` / `status` / `rerun` / `batch`）带
 `disable-model-invocation: true`：**模型不能自行触发它们**，只有用户能通过斜杠命令调用。
-
-这不是限制，是本工作流的硬性规则：它们写全局状态、记录人工门禁。
-如果模型能自己调 `cac-gate`，就能自己给自己放行——门禁就失效了（P6 人工最终决策）。
+它们写全局状态、记录人工门禁；如果模型能自己调 `cac-gate`，就能自己给自己放行（P6 人工最终决策）。
 
 ---
 
@@ -52,39 +54,56 @@ claude --plugin-dir /path/to/agent-for-it-designer/.cac
 
 | 组成 | 位置 | 作用 |
 | --- | --- | --- |
-| 入口约定 | `CAC.md` | 三层责任、硬性规则、何时启用 |
-| 配置根 | `cac-config.yaml` | 路径与默认值的**唯一**事实源 |
-| 两个固定 Workflow | `workflows/wf1-requirement.js`、`wf2-design.js` | WF1：A1→A2→G1；WF2：A3→G2→A4→A5→G3 |
-| 五个专业 Subagent | `agents/a1…a5-*.md` | 需求获取、需求澄清、影响分析、技术设计、独立评审 |
-| 确定性校验适配器 | `lib/verify.mjs` + `lib/*.mjs` | C01–C20、规范化哈希、ART-43 机械生成、门禁阻断项 |
-| 16 个技能 | `skills/cac-*/SKILL.md` | 10 个领域技能 + 6 个 A0 操作技能 |
-| 自测 | `test/*.test.mjs` | 149 项 |
+| 入口约定 | `CAC.md` | 三层责任 + 适配器、硬性规则、何时启用 |
+| 配置根 | `cac-config.yaml` | 路径与默认值的**唯一**事实源（V6：预算/轮次/终止/B0 冻结/项目技能/AC） |
+| 两个固定 Workflow | `workflows/wf1-requirement.js`、`wf2-design.js` | WF1：A1→A2→ART-26→G1；WF2：入口 C28→A3→G2→A4→A5→G3/终止 |
+| 五个专业 Subagent | `agents/a1…a5-*.md` | 需求获取、需求结构化、影响分析、技术设计、独立评审 |
+| 确定性校验适配器 | `lib/verify.mjs` + `lib/*.mjs` | C01–C29、规范化哈希、ART-43 机械生成、门禁阻断项、视图渲染 |
+| B0 基线冻结器 | `lib/baseline.mjs` | 入口校验 → baseline_id → 逐文件哈希 → ART-05 + launch_manifest |
+| 取数器 | `lib/fetch.mjs` | 确定性取回正文/附件并固化快照（纯 IO） |
+| 派发记录器 | `lib/dispatch.mjs` | 派发前预算检查 + `ART-00.dispatches[]` 记录（C29） |
+| 25 个技能 | `skills/cac-*/SKILL.md` + `skills/project-*/SKILL.md` | 10 领域 + 6 操作 + 9 个项目技能槽位（本版未建设） |
+| 自测 | `test/*.test.mjs` | 适配器、取数、e2e、编排约束、结构一致性 |
 
 ---
 
+## 4. 确定性 CLI
 
-## 4. 确定性校验适配器
-
-校验能力属于 Workflow Runtime 的确定性适配器，不能借 A0 或临时子代理冒充。这里是 Node 脚本，**零 npm 依赖**（目标仓库是 Java 项目，不该为它装 node_modules）。
+**零 npm 依赖**（目标仓库是 Java 项目，不该为它装 node_modules）。YAML 子集自己实现（`lib/yaml.mjs`）。
 
 ```bash
 # 校验某阶段（退出码 0 = 通过，1 = 有规则 FAIL，2 = 输入错误）
 node .cac/lib/verify.mjs --us US-2026-001 --stage A3
+node .cac/lib/verify.mjs --us US-2026-001 --stage B0   # B0 / WF2 入口：C28 + C12 + C09
+node .cac/lib/verify.mjs --us US-2026-001 --stage G1   # 问题文档闭环：C27
 
-# 只生成/复算覆盖矩阵（不写盘）
+# 覆盖矩阵（ART-43）
 node .cac/lib/verify.mjs --us US-2026-001 --coverage
-
-# 机械生成并写入 ART-43（仅 A4；保留 A4 写的 note）
 node .cac/lib/verify.mjs --us US-2026-001 --stage A4 --write-coverage
+
+# 人读视图（不参与判定）
+node .cac/lib/verify.mjs --us US-2026-001 --render ART-26   # 问题文档
+node .cac/lib/verify.mjs --us US-2026-001 --render ART-53   # 终止报告（仅 TERMINATED）
+node .cac/lib/verify.mjs --us US-2026-001 --render-all      # 全部可按需视图
 
 # 只读 manifest 摘要
 node .cac/lib/verify.mjs --us US-2026-001 --manifest
 
-# C01–C20 与阶段归属
+# C01–C29（C18 已退役，不列出）
 node .cac/lib/verify.mjs --list-checks
+
+# B0 需求基线冻结（仅 G1 APPROVED 后由 A0 执行）
+node .cac/lib/baseline.mjs --us US-2026-001
+
+# 派发预算检查 / 派发记录
+node .cac/lib/dispatch.mjs --us US-2026-001 --check --stage A3 --role A3 --purpose produce
+node .cac/lib/dispatch.mjs --us US-2026-001 --record --stage A3 --role A3 --purpose produce
+
+# 确定性取数
+node .cac/lib/fetch.mjs --us US-2026-001 --source <path-or-url>
 ```
 
-输出 `VERIFY_SCHEMA`：`{passed, stage, checks[], failures[], pendingHuman[], coverage, stateAfterSuggested: null}`。
+`verify.mjs` 输出 `VERIFY_SCHEMA`：`{passed, stage, checks[], failures[], pendingHuman[], coverage, stateAfterSuggested: null}`。
 
 ### 三条纪律
 
@@ -96,7 +115,7 @@ node .cac/lib/verify.mjs --list-checks
 
 ### 机械可判定的事不交给 LLM（P9）
 
-存在性、集合包含、相等比较、ID 引用闭合一律脚本判定。语义判断（「这个影响是否成立」「剔除理由是否成立」）进 `pendingHuman` 交人或 A5。
+存在性、集合包含、相等比较、ID 引用闭合一律脚本判定。语义判断进 `pendingHuman` 交人或 A5。
 
 ---
 
@@ -106,54 +125,33 @@ node .cac/lib/verify.mjs --list-checks
 node .cac/test/run-all.mjs
 ```
 
-| 套件 | 项数 | 覆盖 |
-| --- | --- | --- |
-| `adapter.test.mjs` | 82 | C01–C20 正负例、证据模型、状态迁移、门禁纪律、仅措辞判定 |
-| `e2e.test.mjs` | 14 | 读盘链路、规范化哈希、手改检测、ART-43 写入与 note 保留 |
-| `workflow.test.mjs` | 22 | 编排约束、返工与交接边界、路由覆盖 17 状态 |
-| `structure.test.mjs` | 31 | 资产齐全性、唯一事实源、职责边界、路径登记 |
-
-负例覆盖包括：
-
-- 缺 AC 的需求 → C01 FAIL（G1 必须拦下）
-- 假 `file:line`（证据缺 `reference`）→ 证据模型 FAIL
-- 推断被当已确认需求 → C02 FAIL
-- 代码现状写成需求 → C02 FAIL
-- 图片整图判前端丢掉后端信号 → C13 FAIL
-- 手改 Markdown → C18 FAIL
-- 事实源被手改但未重算哈希 → C18 FAIL
-- A5 独立检索不足 10 次 / 复用 A3 → FAIL
-- 门禁空审批人 / 角色名 / Agent 代批 → 拒绝
-- 阻断项未清零的 `APPROVED` → 拒绝
-- 没有 `mitigation` 的 `accepted_gaps` → 拒绝
+| 套件 | 覆盖 |
+| --- | --- |
+| `adapter.test.mjs` | 常量（18 状态/C01–C29/预算）、C 规则正负例、门禁纪律、状态/派发/终止、ART-26 投影 |
+| `fetch.test.mjs` | 取数器幂等、快照只读、不猜、保留判断 |
+| `e2e.test.mjs` | 各阶段 CLI、B0 冻结与 C28 篡改检测、重冻结 supersedes、ART-26/ART-53 渲染、ART-43、dispatch |
+| `workflow.test.mjs` | 编排约束、派发预算、REBASELINE 交接、wf2_rework_round→TERMINATED、A5 独立性 |
+| `structure.test.mjs` | 资产齐全性、唯一事实源、职责边界、配置路径、插件打包 |
 
 ---
 
 ## 6. 设计取舍
 
-1. **两个 Workflow 而不是一个大编排**：业务编排只有 WF1/WF2 两个固定流程，需求返工经 A0 交接而不是嵌套调用。
-2. **校验用脚本不用子代理**：专业自检不能替代独立校验，且适配器必须确定性。子代理会「感觉」，脚本不会。
-3. **A4 不自算 ART-43**：设计负责专业内容，编排只算引用，评审独立判断。
-4. **C04/C10 是 post_gate**：它们需要 `approvals` 才能判，不能在阶段落盘时跑。
-5. **零 npm 依赖**：YAML 子集自己实现（`lib/yaml.mjs`），目标仓库不需要 `node_modules`。
-6. **`run_mode` 无默认值**：`cac-config.yaml` 里显式 `run_mode: null`，缺失即拒绝启动。
+1. **两个 Workflow 而不是一个大编排**：业务编排只有 WF1/WF2；B0 是确定性适配器；需求返工经 A0 的 REBASELINE 交接而不是嵌套调用。
+2. **校验用脚本不用子代理**：专业自检不能替代独立校验，且适配器必须确定性。只有 A1–A5 可被派发（C29）。
+3. **A4 不自算 ART-43**：设计负责专业内容，适配器算引用，A5 独立判断。
+4. **AC 独立成文件 ART-25**：TDD 输入契约；改一条 `expected` 等于改“什么算做对”，因此纳入 B0 冻结。
+5. **冻结是哈希事实**：B0 生成 ART-05，WF2 入口 C28 复算；改一个字节即 BLOCKED。
+6. **返工统一 3 轮，超限 TERMINATED**：不是可恢复的 BLOCKED；ART-53 终止报告保留部分产物并供下一次实例引用。
+7. **没有运行模式**：门禁恒为必需；快慢只由 `change_tier` 表达，降级必须留痕并可见。
+8. **零 npm 依赖**：YAML 子集自己实现（`lib/yaml.mjs`），目标仓库不需要 `node_modules`。
 
 ---
 
 ## 7. 与 `.claude/` 的关系
 
-仓库里另有一套 `.claude/` 实现（单 `awf.js` + `etp-awf-controller` + C01–C24 + `verify_mode` 三值）。
-
+仓库里另有一套 `.claude/` 实现（单 `awf.js` + `etp-awf-controller` + `C01–C24` + `verify_mode` 三值）。
 **两者不是同一套规则的不同写法**：状态字段、门禁阻断项、产物路径、C 规则编号都有差异。**选定一套跑，不要混用。**
-
-| 项 | `.cac`（本实现） | `.claude/` |
-| --- | --- | --- |
-| 编排 | 两个固定 Workflow | 单 `awf.js` + batch |
-| 子代理 | A1–A5 五类，无 controller | 五类 + controller |
-| 机械校验 | Node 脚本（确定性） | controller 子代理 |
-| C 规则 | C01–C20 | C01–C24 |
-| 模式 | `run_mode` + `change_tier` | `verify_mode` 三值 |
-| 覆盖矩阵 | 适配器生成 | controller 计算 |
 
 ---
 

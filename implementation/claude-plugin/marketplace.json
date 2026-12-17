@@ -9,7 +9,7 @@
     {
       "name": "cac-awf",
       "source": "./.cac",
-      "description": "AWF 技术方案设计工作流（V5）：两个固定 Workflow、五个专业 Subagent、确定性校验适配器（C01–C20）与三道人工门禁。"
+      "description": "AWF 技术方案设计工作流（V6）：两个固定 Workflow、B0 基线冻结、五个专业 Subagent、确定性校验适配器（C01–C29，C18 退役）与三道人工门禁。"
     }
   ]
 }

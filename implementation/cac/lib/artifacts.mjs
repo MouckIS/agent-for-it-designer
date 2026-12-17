@@ -14,6 +14,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { parse as parseYaml, dump as dumpYaml } from './yaml.mjs'
+import { TEXT_ONLY_FIELDS } from './constants.mjs'
 
 /** YAML 事实源的公共头必须包含 artifact.{id,type,version,content_hash}。 */
 export class ArtifactError extends Error {
@@ -160,7 +161,7 @@ export function diffArtifacts(before, after) {
   }
 }
 
-const TEXT_ONLY_KEYS = new Set(['description', 'notes', 'reason'])
+const TEXT_ONLY_KEYS = new Set(TEXT_ONLY_FIELDS)
 
 /** 引用字符串规范化：`A2-001:v2` → {bundle, version}；非法格式返回 null。 */
 export function parseRef(ref) {
@@ -174,4 +175,43 @@ export function bundleOf(ref) {
   if (typeof ref !== 'string') return null
   const m = /^([A-Za-z]+-\d+)/.exec(ref.trim())
   return m ? m[1] : null
+}
+
+
+/**
+ * 基线冻结用的文件规范化哈希（B0 与 C28 必须共用这一份，§7.4 纪律 2）。
+ *
+ * - YAML 事实源：去掉 content_hash 后按 canonical YAML 哈希（与 SRC-HASH 同口径）
+ * - 其他文件（视图/快照）：按原始字节哈希（渲染器必须确定性，不含当前时间）
+ * 文件不存在返回 null，由调用方判 FAIL。
+ */
+export function freezeHashOfPath(usRoot, inputPath) {
+  if (typeof inputPath !== 'string' || inputPath.trim() === '') return null
+  const clean = inputPath.split('#')[0]
+  const abs = join(usRoot, clean)
+  if (!existsSync(abs)) return null
+  const buf = readFileSync(abs)
+  if (clean.endsWith('.yaml') || clean.endsWith('.yml')) {
+    try {
+      const doc = parseYaml(buf.toString('utf8'))
+      if (doc && typeof doc === 'object' && !Array.isArray(doc) && doc.artifact) return contentHashOf(doc)
+    } catch {
+      // 解析失败按字节哈希，是否合法由规则判
+    }
+  }
+  return fileHash(buf)
+}
+
+/** 审批记录的规范化哈希（门禁哈希链与 ART-05.g1_approval_hash 共用）。 */
+export function approvalHashOf(record) {
+  return contentHashOf(record ?? {})
+}
+
+/** 规范文档集合哈希：按 path 排序后串联 (path + content_hash) 再哈希（§7.3 第 7 项）。 */
+export function specSetHashOf(docs) {
+  const items = (Array.isArray(docs) ? docs : [])
+    .map((d) => ({ path: String(d?.path ?? ''), doc_id: String(d?.doc_id ?? ''), content_hash: String(d?.content_hash ?? '') }))
+    .sort((a, b) => a.path.localeCompare(b.path) || a.doc_id.localeCompare(b.doc_id))
+  const text = items.map((i) => `${i.path}\t${i.doc_id}\t${i.content_hash}`).join('\n')
+  return fileHash(Buffer.from(text, 'utf8'))
 }

@@ -1,6 +1,6 @@
 ---
 name: cac-requirement-fetch
-description: 按 US 编号取回 US 原始内容（正文、附件、图片、外部参考资料）。取数由确定性取数器 .cac/lib/fetch.mjs 执行——纯 IO，不需要模型判断。本技能定义取数契约、产物格式与失败处置，供 A1 与 A0 使用。
+description: 按 US 编号取回 US 原始内容（正文、附件、图片、外部参考资料）。取数由确定性取数器 .cac/lib/fetch.mjs 执行——纯 IO，不需要模型判断；产物骨架以 pending_agent_completion 标记未完成，A1 只补判断字段。本技能定义取数契约、产物格式、gaps[].blocking 语义与失败处置，供 A1 与 A0 使用。
 ---
 
 # US 获取
@@ -20,6 +20,14 @@ description: 按 US 编号取回 US 原始内容（正文、附件、图片、�
 | 重跑可能抹掉已做的识图成果 | 判断字段原样保留 |
 
 所以取数归 `fetch.mjs`，**A1 只做需要判断的部分**（读图、划块、判归属）。
+
+## 1.1 V6 边界（不停点）
+
+- `fetch.mjs` 产出 `01-source/raw.md`、`01-source/assets/` 与 `ART-10` 骨架；骨架里 `source{}`、`assets[]`、`external_refs[]` 已填好，**`blocks[]`、`excluded[]`、`gaps[]` 与图片 `parse_status` 留空待 A1 判断**，并以 `pending_agent_completion` 显式标记「本阶段未完成」。A1 补齐后删除该字段。
+- **A1 只补判断**：不重新取数、不改快照与附件（只读），不解释业务规则（那是 A2）。
+- **`gaps[].blocking` 阻断 G1，不阻断 WF1**：任何缺口（图片不可识别、附件缺失、正文歧义、外链不可达）都**记 `GAP` 继续**，由适配器渲染进 `ART-26` 第一节，由人在 G1 回答；不因缺口 `BLOCKED`，也不中途停点问人。
+- **`scope=unknown` 的块**：A1 落盘后适配器自动为每个 `scope=unknown` 生成一条 `OQ`（`blocking: true`，`suggested_options` 含「归后端/归前端/本期不做」），不阻断 A1 退出；「unknown 都有主」才算完整。
+- 只有取数或预检**硬失败**（取不到源、正文为空、附件下载失败、缺 ART-01/`baseline_id`）才 `BLOCKED`——「缺少信息」不停，「缺少能力」才停。
 
 ## 2. 输入
 
@@ -129,6 +137,8 @@ pending_agent_completion:          # 未完成标记
 ```
 
 **`pending_agent_completion` 是设计意图，不是遗留问题。** 没有它，一个只有骨架的 ART-10 会被误读成「取回来了但内容为空」，而实际上它只是还没被理解。A1 补齐后必须删除该字段。
+
+`gaps[]` 每条含 `id`/`block_id`/`type`/`impact`/`action`/`blocking`/`renders_to`；`blocking: true` 的缺口不阻断 WF1 推进，但**阻断 G1 通过**（`G1-B10`/`G1-B11`：`ART-26` 未答阻断项由 C27 拦截）。
 
 `type=image` 的资产**不写** `parse_status`：代码判不出图上写了什么，编一个 `parsed` 就是伪造。这个字段只能由 A1 读过图后填。
 
