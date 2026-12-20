@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin.json",
+  "name": "awf",
+  "displayName": "AWF · 存量 Spring Boot SaaS 需求分析与技术设计工作流",
+  "version": "3.0.0",
+  "description": "基于多 Agent 的存量 Spring Boot SaaS 系统需求分析与技术设计工作流：A0 协同 + 两个固定 Workflow（WF1/WF2）+ B0 确定性基线冻结 + 五个专业 Subagent（A1–A5）+ 确定性适配器（C01–C29）+ 三道人工门禁（G1/G2/G3）+ 18 个中文状态机。不写业务代码。",
+  "author": { "name": "agent-for-it-designer" },
+  "license": "MIT",
+  "keywords": ["technical-design", "impact-analysis", "legacy-saas", "spring-boot", "workflow", "review", "multi-tenant", "awf"],
+  "engines": { "claude-code": ">=2.1.323" },
+  "skills": "./skills/",
+  "agents": [
+    "./agents/a1-requirement-collector.md",
+    "./agents/a2-requirement-analyst.md",
+    "./agents/a3-impact-analyst.md",
+    "./agents/a4-technical-designer.md",
+    "./agents/a5-design-reviewer.md"
+  ],
+  "workflows": "./workflows/",
+  "metadata": {
+    "entry": "AWF.md",
+    "config": "awf-config.yaml",
+    "adapter": "lib/verify.mjs",
+    "baseline": "lib/baseline.mjs",
+    "fetch": "lib/fetch.mjs",
+    "branch": "lib/branch.mjs",
+    "ext": "lib/ext.mjs",
+    "dispatch": "lib/dispatch.mjs",
+    "state": "lib/state-cli.mjs",
+    "states": 18,
+    "checks": "C01-C29 (C18 保留不复用)",
+    "gates": ["G1", "G2", "G3"],
+    "note": "确定性适配器是零依赖 Node 脚本（YAML 子集自实现），不写业务代码；产物写回 docs/awf/<US-ID>/，被分析的代码工作树只读。"
+  }
+}

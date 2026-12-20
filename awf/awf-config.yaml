@@ -1,0 +1,454 @@
+# AWF 配置根 —— 路径与默认值的唯一事实源
+#
+# 规则：
+#   1. 本文件是路径、默认值、预算、维度、门禁、AC 契约与项目技能槽位的唯一登记处。
+#      脚本、子代理 prompt、技能正文只引用键名，不复制第二份路径或默认值。
+#   2. 本文件缺失或解析失败不是「降级」，是缺陷：Preflight 判 fail，不得开始 A1。
+#   3. 缺键时逐键回落到内建默认值，不整体回落。
+#   4. 没有「运行模式」：门禁恒为必需；快照/深度只通过 change_tier 表达，降级必须人工确认。
+#   5. 一个可配置项 = 加一行；一个被读取文件 = 加一行 paths，且必须声明 missing。
+
+kind: awf-config
+version: 3
+
+# ── 1. 路径（§3.5 / §3.7）────────────────────────────────────────────────────
+# missing 取值：block-creating | block-stage | block-artifact | evidence-gap | fallback-skeleton
+paths:
+  knowledge.l0:
+    path: AGENTS.md#第1章
+    stores: 平台级架构知识（L0）
+    readers: [A0, A1, A2, A3, A4, A5]
+    missing: block-creating
+  knowledge.l1:
+    path: AGENTS.md#第2章
+    stores: 子产品边界知识（L1）
+    readers: [A0, A1, A2, A3, A4, A5]
+    missing: block-creating
+  knowledge.l2:
+    path: docs/knowledge/modules/<module>.md
+    stores: 模块级知识（L2），按 applicable_modules 命中才读
+    readers: [A2, A3, A4, A5]
+    missing: evidence-gap
+  knowledge.glossary:
+    path: docs/knowledge/etp/glossary.md
+    stores: 领域术语表
+    readers: [A2, A4]
+    missing: evidence-gap
+
+  skills.awf-workflow:
+    path: awf/skills/awf-workflow/SKILL.md
+    stores: 状态机、产物协议、C 规则索引、门禁、上下文装配
+    readers: [A0, A1, A2, A3, A4, A5]
+    missing: block-stage
+  skills.awf-doc-writing:
+    path: awf/skills/awf-doc-writing/SKILL.md
+    stores: 单事实源纪律与 ART-10/20/30/40/50 模板
+    readers: [A1, A2, A3, A4, A5]
+    missing: block-stage
+  skills.awf-evidence-retrieval:
+    path: awf/skills/awf-evidence-retrieval/SKILL.md
+    stores: 分析十步、双中枢、证据八型、evidence_gap 四要素、六维度敏感性
+    readers: [A3, A4, A5]
+    missing: block-stage
+  skills.awf-legacy-saas:
+    path: awf/skills/awf-legacy-saas/SKILL.md
+    stores: 存量 SaaS 专项：多租户、权限、兼容、迁移、计费、MQ、可观测
+    readers: [A2, A3, A4, A5]
+    missing: block-stage
+  skills.awf-design-review:
+    path: awf/skills/awf-design-review/SKILL.md
+    stores: 八层评审标准、AC 可验证性复核、问题分级、修订指令格式
+    readers: [A5]
+    missing: block-stage
+  skills.awf-requirement-fetch:
+    path: awf/skills/awf-requirement-fetch/SKILL.md
+    stores: US 取数契约（执行体 awf/lib/fetch.mjs）
+    readers: [A1]
+    missing: ignore
+  skills.awf-checklists:
+    path: awf/skills/awf-checklists/SKILL.md
+    stores: 阶段检查项清单（C15 适用检查项来源，占位）
+    readers: [A1, A2, A3, A4, A5]
+    missing: fallback-skeleton
+
+  skills.project-index:
+    path: awf/skills/project-index/SKILL.md
+    stores: 项目技能索引：回答这个 US 应加载哪几个 project-*
+    readers: [A0, A1, A2, A3, A4, A5]
+    missing: evidence-gap
+  skills.project-starter:
+    path: awf/skills/project-starter/SKILL.md
+    stores: 槽位 1：自研 Starter 与自动装配
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+  skills.project-web:
+    path: awf/skills/project-web/SKILL.md
+    stores: 槽位 2：Web 层约定（统一返回体/全局异常/参数校验）
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+  skills.project-tenant:
+    path: awf/skills/project-tenant/SKILL.md
+    stores: 槽位 3：多租户与上下文传递
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+  skills.project-persistence:
+    path: awf/skills/project-persistence/SKILL.md
+    stores: 槽位 4：持久层用法、分页、审计字段、逻辑删除
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+  skills.project-integration:
+    path: awf/skills/project-integration/SKILL.md
+    stores: 槽位 5：MQ 生产消费、Feign、重试与幂等
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+  skills.project-observability:
+    path: awf/skills/project-observability/SKILL.md
+    stores: 槽位 6：日志规范、Trace、指标、审计切面
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+  skills.project-testing:
+    path: awf/skills/project-testing/SKILL.md
+    stores: 槽位 7：测试基类、Mock 约定、数据准备
+    readers: [A2, A4, A5]
+    missing: evidence-gap
+  skills.project-conventions:
+    path: awf/skills/project-conventions/SKILL.md
+    stores: 槽位 8：编码与命名规范、包结构、错误码表
+    readers: [A3, A4, A5]
+    missing: evidence-gap
+
+  skills.awf-start:
+    path: awf/skills/awf-start/SKILL.md
+    stores: 启动操作技能（仅 A0）
+    readers: [A0]
+    missing: block-creating
+  skills.awf-run:
+    path: awf/skills/awf-run/SKILL.md
+    stores: 推进操作技能（仅 A0）
+    readers: [A0]
+    missing: block-stage
+  skills.awf-gate:
+    path: awf/skills/awf-gate/SKILL.md
+    stores: 人工门禁操作技能（仅 A0）
+    readers: [A0]
+    missing: block-stage
+  skills.awf-status:
+    path: awf/skills/awf-status/SKILL.md
+    stores: 状态与追溯查询（仅 A0，只读）
+    readers: [A0]
+    missing: block-stage
+  skills.awf-rerun:
+    path: awf/skills/awf-rerun/SKILL.md
+    stores: 增量重跑与失效处理（仅 A0）
+    readers: [A0]
+    missing: block-stage
+  skills.awf-batch:
+    path: awf/skills/awf-batch/SKILL.md
+    stores: 多 US 批次：依赖、冲突、资源上限（仅 A0）
+    readers: [A0]
+    missing: block-stage
+
+  workflow.wf1:
+    path: awf/workflows/wf1-requirement.js
+    stores: WF1 固定编排：Preflight → fetch → A1 → A2 → ART-26 → 等待需求确认
+    readers: [A0]
+    missing: block-stage
+  workflow.wf2:
+    path: awf/workflows/wf2-design.js
+    stores: WF2 固定编排：入口 C28 → A3 → G2 → A4 → A5 → G3/终止
+    readers: [A0]
+    missing: block-stage
+
+  adapter.verify:
+    path: awf/lib/verify.mjs
+    stores: 确定性校验适配器（C01–C29、覆盖矩阵、视图渲染）
+    readers: [A0, WF1, WF2]
+    missing: block-stage
+  adapter.fetch:
+    path: awf/lib/fetch.mjs
+    stores: 确定性取数器
+    readers: [WF1, A1]
+    missing: block-stage
+  adapter.baseline:
+    path: awf/lib/baseline.mjs
+    stores: B0 需求基线冻结
+    readers: [A0, WF2]
+    missing: block-stage
+  adapter.branch:
+    path: awf/lib/branch.mjs
+    stores: 代码基线分支脚本（轻量/标准/严格）
+    readers: [A0]
+    missing: block-stage
+  adapter.ext:
+    path: awf/lib/ext.mjs
+    stores: 外部平台 CLI 占位入口
+    readers: [A0, A1, A2, A3, A4, A5]
+    missing: evidence-gap
+  adapter.dispatch:
+    path: awf/lib/dispatch.mjs
+    stores: 派发预算检查与 dispatches[] 记录
+    readers: [WF1, WF2, A0]
+    missing: block-stage
+  adapter.preflight:
+    path: awf/lib/preflight.mjs
+    stores: Preflight 环境基线/工作树/知识层检查
+    readers: [A0, WF1]
+    missing: block-stage
+  adapter.state:
+    path: awf/lib/state-cli.mjs
+    stores: A0 唯一状态写入口（状态、审批、答复、计数、终止）
+    readers: [A0]
+    missing: block-stage
+  adapter.changes:
+    path: awf/lib/changes.mjs
+    stores: 增量重跑分类（字段级 diff）
+    readers: [A0]
+    missing: block-stage
+
+  agents.a1:
+    path: awf/agents/a1-requirement-collector.md
+    stores: A1 需求获取 Agent（识读归属单实例）
+    readers: [WF1]
+    missing: block-stage
+  agents.a2:
+    path: awf/agents/a2-requirement-analyst.md
+    stores: A2 需求结构化 Agent（含 AC 契约）
+    readers: [WF1]
+    missing: block-stage
+  agents.a3:
+    path: awf/agents/a3-impact-analyst.md
+    stores: A3 影响分析 Agent（D1–D5 + 整合）
+    readers: [WF2]
+    missing: block-stage
+  agents.a4:
+    path: awf/agents/a4-technical-designer.md
+    stores: A4 技术设计 Agent
+    readers: [WF2]
+    missing: block-stage
+  agents.a5:
+    path: awf/agents/a5-design-reviewer.md
+    stores: A5 独立评审 Agent
+    readers: [WF2]
+    missing: block-stage
+
+# ── 2. 取数源（§3.9）─────────────────────────────────────────────────────────
+fetch:
+  source: null          # 本地路径或 HTTP，支持 {us_id} 占位；null 时由 --source 显式给出
+  timeout_ms: 30000
+
+# ── 3. 代码基线分支策略（§3.10）──────────────────────────────────────────────
+branch:
+  base: 当前分支
+  worktree_root: awf/worktrees
+  strict_requires_clean: true
+  baseline_branch_pattern: 'awf/{us_id}/baseline'
+
+# ── 4. 外部平台 CLI 占位（§3.11）─────────────────────────────────────────────
+external_platforms:
+  kg:
+    capability: 代码图谱/数据血缘
+    command: null
+    timeout_ms: 30000
+    fallback: 降级为纯静态检索，相关结论全部标 evidence_gap（§3.1 INF-01）
+  runtime:
+    capability: 运行时证据（Trace/SQL 日志/配置中心/灰度开关只读查询）
+    command: null
+    timeout_ms: 30000
+    fallback: include_runtime_evidence=off，相关结论一律标 待运行时确认（§3.1 INF-04）
+  registry:
+    capability: 契约登记中心（业务功能字典/接口↔表映射/外部 actor 台账/数据契约/平台任务清单快照）
+    command: null
+    timeout_ms: 30000
+    fallback: 业务链路置信度封顶 低，并登记 business_graph_gap（§3.1 INF-12）
+  observe:
+    capability: 外部 actor 观测通道（binlog/审计日志/网关日志）
+    command: null
+    timeout_ms: 30000
+    fallback: 外部写入方只能靠反向差集 + 人工确认，全部标 待运行时确认，external_coverage.complete=false（§3.1 INF-13）
+  platform:
+    capability: 调度/集成平台任务清单
+    command: null
+    timeout_ms: 30000
+    fallback: 登记门禁的分母不可得，门禁只报告不阻断（§3.1 INF-14）
+
+# ── 5. 默认值（§3.7）─────────────────────────────────────────────────────────
+defaults:
+  change_tier: 标准
+  max_actions: 8
+  max_actions_cap: 20
+  budget_floor: 50000
+  risk_default: 中
+
+# ── 6. 变更分级（只裁剪深度，不裁剪门禁）──────────────────────────────────────
+change_tier:
+  轻量:
+    a3_retrieval_max: 20
+    a5_layer2_sampling: true
+    expected_file_changes_max: 3
+    single_approver: true
+    sla_half: true
+    branch: 直接使用当前分支当前工作树（允许未提交修改，记录 dirty 标记）
+  标准:
+    a3_retrieval_max: null
+    a5_layer2_sampling: false
+    branch: 基于当前分支 HEAD 创建只读分析工作树，源分支不变
+  严格:
+    a5_layer2_sampling: false
+    a5_full_eight_layers: true
+    g3_architect_required: true
+    branch: 要求当前工作树干净；基于当前分支 HEAD 创建基线分支与分析工作树
+
+# ── 7. 预算（§2.11 / §5.3.6 / §9.4 / §10.2）──────────────────────────────────
+budgets:
+  a1_images_max: 10
+  a5_independent_queries_min: 10
+  a5_mandatory_caller_queries_min: 1
+  a5_contract_consumer_queries_min: 1
+  a5_tenant_queries_min: 1
+  a5_config_queries_min: 1
+  file_changes_max: 25
+  new_files_max: 3
+  dispatch:
+    per_us: 20
+    per_stage:
+      A1: 1
+      A2: 1
+      A3: 6
+      A4: 1
+      A5: 1
+      B0: 0
+
+# ── 8. 证据模型（§4.5）────────────────────────────────────────────────────────
+evidence:
+  min_count:
+    阻断: 2
+    高: 2
+    中: 1
+    低: 1
+    提示: 1
+  hard_types: [静态分析, 运行时证明]
+  mandatory_types: [图谱证明, 静态分析, 运行时证明, 配置证明]
+  gap_ratio_limit: 0.3
+
+# ── 9. 上限与终止（§10.7 / §14.4）────────────────────────────────────────────
+limits:
+  wf2_rework_round: 2
+  g1_rejection: 2
+  g2_rejection: 2
+  g3_rejection: 2
+  agent_null_retry: 1
+
+termination:
+  on_rework_exceeded: 终止
+  report: ART-53
+  notify: []
+  preserve_partial: true
+
+gate_sla:
+  G1:
+    days: 2
+    escalate_after_days: 5
+  G2:
+    days: 1
+    escalate_after_days: 3
+  G3:
+    days: 3
+    escalate_after_days: 5
+
+# ── 10. 变化分类（§13.6）──────────────────────────────────────────────────────
+change_classes:
+  原文变更: { rerun_from: A1, gates: [G1, G2, G3], semantic: true, rebaseline: true }
+  范围变更: { rerun_from: A1, gates: [G1, G2, G3], semantic: true, rebaseline: true }
+  规则变更: { rerun_from: A2, gates: [G1, G2, G3], semantic: true, rebaseline: true }
+  AC变更: { rerun_from: A2, gates: [G1, G2, G3], semantic: true, rebaseline: true }
+  决策变更: { rerun_from: A2, gates: [G1, G2, G3], semantic: true, rebaseline: true }
+  需求措辞: { rerun_from: null, gates: [], semantic: false, rebaseline: false, render_only: true }
+  触点变更: { rerun_from: A3, gates: [G2, G3], semantic: true, rebaseline: false }
+  影响措辞: { rerun_from: null, gates: [], semantic: false, rebaseline: false, render_only: true }
+  设计变更: { rerun_from: A4, gates: [G3], semantic: true, rebaseline: false }
+  评审变更: { rerun_from: A5, gates: [G3], semantic: true, rebaseline: false }
+  检查项版本: { rerun_from: 按检查项适用阶段, gates: [对应阶段], semantic: true, rebaseline: true }
+  代码基线命中: { rerun_from: A3, gates: [G2, G3], semantic: true, rebaseline: false }
+  代码基线未命中: { rerun_from: null, gates: [], semantic: false, rebaseline: false }
+
+text_only_fields: [description, notes, reason, title]
+
+# ── 11. 产物公共头与规范文档必填字段（§3.2 / §3.6）───────────────────────────
+artifact_header:
+  required: [id, type, version, status]
+
+spec_doc_required_fields:
+  - doc_id
+  - title
+  - version
+  - status
+  - effective_from
+  - applicable_modules
+  - path
+
+# ── 12. 业务关联影响（§8.6 / §8.9 / §8.10）───────────────────────────────────
+biz_impact:
+  modeling_scope: [biz_functions, entry_points, biz_impact]
+  sensitivity_dimensions: [value_domain, precision, timing, historical_data, performance, idempotency]
+  unmodeled_kinds: [未登记写入方, 未登记消费方, 人工DBA, 野生脚本, 口头约定, 未建模业务]
+  biz_function_id_pattern: 'BIZ-\d{4}'
+
+# ── 13. 契约登记（§8.8）───────────────────────────────────────────────────────
+contract_registry:
+  scheduler_annotations: [ScheduleTask, Scheduled]
+  data_contract_path: docs/contracts/data-contracts.yaml
+  platform_snapshots: []
+  gate_stage: G2
+
+# ── 14. AC 契约（§6.5 / C25 / C26）───────────────────────────────────────────
+acceptance:
+  levels: [单元, 集成, 契约]
+  assertion_kinds: [异常, 返回值, 数据, 调用次数, 日志, HTTP状态]
+  automatable_required_fields: [test_hint]
+  id_pattern: 'AC-\d{3}'
+  min_assertions_per_ac: 1
+
+# ── 15. 项目技能注册（§3.12）────────────────────────────────────────────────
+project_skills:
+  index_path: awf/skills/project-index/SKILL.md
+  required: false
+  missing: evidence-gap
+  max_load_per_task: 3
+  max_commit_lag: 200
+  slots:
+    - slot: starter
+      path: awf/skills/project-starter/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: web
+      path: awf/skills/project-web/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: tenant
+      path: awf/skills/project-tenant/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: persistence
+      path: awf/skills/project-persistence/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: integration
+      path: awf/skills/project-integration/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: observability
+      path: awf/skills/project-observability/SKILL.md
+      applicable_stages: [A3, A4, A5]
+    - slot: testing
+      path: awf/skills/project-testing/SKILL.md
+      applicable_stages: [A2, A4, A5]
+    - slot: conventions
+      path: awf/skills/project-conventions/SKILL.md
+      applicable_stages: [A3, A4, A5]
+
+# ── 16. B0 需求基线冻结（§7 / C28）───────────────────────────────────────────
+baseline:
+  freeze_inputs:
+    - { artifact: ART-00.environment_baseline, path: 00-workflow/workflow-manifest.yaml#environment_baseline }
+    - { artifact: ART-10, path: 01-source/source-package.yaml }
+    - { artifact: ART-20, path: 02-requirement/requirement-package.yaml }
+    - { artifact: ART-20.acceptance_criteria, path: 02-requirement/requirement-package.yaml#acceptance_criteria }
+    - { artifact: ART-00.approvals.G1, path: 00-workflow/workflow-manifest.yaml#approvals.G1 }
+    - { artifact: SPEC-SET, path: null }
+  id_pattern: 'BASE-{us_id}-{seq}'
+  require_g1_approved: true
